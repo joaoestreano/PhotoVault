@@ -1,0 +1,52 @@
+name: Dependency security
+
+on:
+  schedule:
+    - cron: "23 8 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check npm dependencies when package manifest exists
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm audit --audit-level=high
+          else
+            echo "No package-lock.json yet; skipping npm audit."
+          fi
+
+  cargo-audit:
+    name: Cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        if: hashFiles('src-tauri/Cargo.lock') != ''
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-audit
+        if: hashFiles('src-tauri/Cargo.lock') != ''
+        run: cargo install cargo-audit --locked
+      - name: Audit Rust dependencies
+        if: hashFiles('src-tauri/Cargo.lock') != ''
+        run: cargo audit --file src-tauri/Cargo.lock

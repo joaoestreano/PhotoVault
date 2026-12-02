@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentação do PhotoVault
+    url: https://github.com/joaoestreano/PhotoVault
+    about: Consulte a documentação do projeto antes de abrir uma issue.
