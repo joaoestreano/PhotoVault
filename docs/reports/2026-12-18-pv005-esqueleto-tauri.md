@@ -14,24 +14,16 @@ PV-005 — Inicializar projeto Tauri 2, com as decisões confirmadas por João: 
 
 ## Validação e pendências
 
-- A janela desktop ainda **não** foi validada: o ambiente de geração não tinha Rust nem Windows. Para concluir o checklist da PV-005, rodar no Windows (Rust MSVC + C++ Build Tools + WebView2 + Node LTS):
-
-```powershell
-npm install
-npm run tauri dev
-```
-
-- Critério de pronto: a janela nativa do PhotoVault abre carregando o frontend. A primeira compilação do Rust demora alguns minutos.
-- Os ícones padrão do template não foram incluídos neste commit; gerar os ícones do app a partir da identidade visual definitiva antes do instalador (PV-035), por exemplo com `npm run tauri icon`.
+- A janela desktop foi **validada por João no Windows** em 18/12/2026: após extrair os ícones padrão do template para `src-tauri/icons/` (o build do Windows exige `icons/icon.ico` já em desenvolvimento), `npm run tauri dev` compilou e a janela nativa do PhotoVault abriu carregando o frontend. João confirmou: "tudo correto".
+- Os ícones em uso são os padrão do template; gerar os ícones definitivos a partir da identidade visual antes do instalador (PV-035), por exemplo com `npm run tauri icon`.
 - A organização de diretórios do frontend e a validação completa de build continuam sendo a entrega da PV-006.
 
 ## Estado do projeto
 
 - Fase de documentação encerrada (PV-001 a PV-004 fechadas).
-- Esqueleto Tauri 2 + React/TypeScript presente na raiz, aguardando validação da janela desktop no Windows para fechar a PV-005.
+- Esqueleto Tauri 2 + React/TypeScript presente na raiz e validado no Windows; PV-005 concluída e fechada.
 
 ## Próximos passos
 
-1. Validar `npm run tauri dev` no Windows e fechar a PV-005 com o checklist marcado.
-2. PV-006: organizar diretórios do frontend e validar build.
-3. PV-007: estrutura modular em camadas.
+1. PV-006: organizar diretórios do frontend e validar build.
+2. PV-007: estrutura modular em camadas.
