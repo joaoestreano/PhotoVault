@@ -70,3 +70,46 @@ A importação inicial deve catalogar arquivos sem mover, renomear ou modificar 
 ## 7. Decisões
 
 Decisões arquiteturais relevantes devem ser registradas em `decisions/` usando o modelo ADR.
+
+## 8. Diagrama de arquitetura
+
+```mermaid
+flowchart TB
+    subgraph FE["Frontend — React + TypeScript (src/)"]
+        PRES["Presentation<br/>componentes, páginas, navegação,<br/>estados de interface, acessibilidade"]
+        FESVC["services/ + types/<br/>contratos tipados dos comandos"]
+        PRES --> FESVC
+    end
+
+    subgraph TAURI["Fronteira Tauri 2 — comandos explícitos registrados"]
+        CMD["commands/<br/>valida argumentos e delega<br/>ao caso de uso"]
+    end
+
+    subgraph BE["Backend — Rust (src-tauri/src/)"]
+        APP["Application<br/>casos de uso, coordenação<br/>de fluxos, validação"]
+        DOM["Domain<br/>entidades, objetos de valor,<br/>regras e interfaces"]
+        INFRA["Infrastructure<br/>repositórios, SQLite, arquivos,<br/>metadados, thumbnails, logging"]
+        APP --> DOM
+        INFRA -. implementa interfaces .-> DOM
+        APP --> INFRA
+    end
+
+    subgraph LOCAL["Máquina do usuário (local-first)"]
+        DB[("SQLite<br/>catálogo de metadados")]
+        FS["Sistema de arquivos<br/>fotos e vídeos originais<br/>(sem mover/renomear na importação)"]
+    end
+
+    FESVC -- "invoke (comando Tauri)" --> CMD
+    CMD --> APP
+    INFRA --> DB
+    INFRA --> FS
+
+    USER["Usuário"] --> PRES
+```
+
+Como ler o diagrama:
+
+- O frontend nunca acessa arquivos nem banco diretamente (seção 4): tudo passa pelos comandos Tauri registrados, que validam argumentos e delegam ao caso de uso.
+- As dependências apontam para o Domain (seção 2): Application usa as regras; Infrastructure implementa as interfaces do Domain (seta tracejada = implementação, não dependência de regra).
+- Local-first (ADR 0002): catálogo em SQLite local, arquivos originais intocados na importação (seção 6) e nenhum serviço de nuvem.
+- O fluxo de importação (seção 6) percorre: usuário escolhe arquivos, Presentation solicita via comando Tauri, o caso de uso valida escopo e caminhos e processa, Infrastructure persiste os metadados e a interface recebe o resultado.
