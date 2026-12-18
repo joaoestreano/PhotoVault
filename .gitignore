@@ -1,12 +1,13 @@
-# Acrescente estas regras ao .gitignore principal quando criar o projeto:
-
 # Node
 node_modules/
 dist/
+dist-ssr/
+*.local
 
 # Rust / Tauri
 target/
 src-tauri/target/
+src-tauri/gen/schemas
 
 # Local databases and private media
 *.sqlite
@@ -22,11 +23,18 @@ src-tauri/target/
 !.env.example
 
 # Editor / OS
-.vscode/
-.idea/
+.vscode/*
+!.vscode/extensions.json
+.idea
 .DS_Store
 Thumbs.db
 desktop.ini
 
 # Logs
+logs
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
