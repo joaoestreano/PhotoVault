@@ -39,6 +39,23 @@
   foram executados com o mesmo código de domínio/infraestrutura e a
   compilação completa fica para o CI e para o `npm run tauri dev` local.
 
+## Correção do CI (Clippy)
+- A execução do CI do commit `49248a3`
+  (https://github.com/joaoestreano/PhotoVault/actions/runs/51159972202)
+  ficou vermelha no passo **Run Clippy** (`-D warnings`): frontend e
+  formatação passaram, mas os testes Rust nem rodaram no CI. Causa: os
+  módulos `domain` e `infrastructure` eram privados em `lib.rs`, então
+  entidades, traits e repositórios da PV-010 — ainda só exercitados nos
+  testes, até os comandos da PV-011 consumi-los — eram apontados como
+  `dead_code`.
+- Correção, sem mudança de comportamento: `domain` e `infrastructure`
+  passaram a módulos públicos da biblioteca em `src-tauri/src/lib.rs`,
+  com comentário registrando o motivo. Reproduzido localmente com o mesmo
+  código de domínio/infraestrutura: antes, 28 erros de `dead_code`;
+  depois, `cargo clippy --all-targets --all-features -- -D warnings`
+  limpo e os 6 testes de persistência verdes. O CI da correção confirma
+  fmt + Clippy + testes na main.
+
 ## Pendências
 - Nenhuma decisão nova foi inventada. Próxima frente na ordem do backlog:
   PV-011 (interface base), usando os comandos Tauri sobre estes

@@ -15,8 +15,13 @@
 
 mod application;
 mod commands;
-mod domain;
-mod infrastructure;
+// `domain` e `infrastructure` são públicos para que as entidades,
+// interfaces e repositórios da PV-010 façam parte da API da biblioteca;
+// com os módulos privados, o Clippy do CI (`-D warnings`) apontava todo
+// esse código como `dead_code`, pois ele ainda só é exercitado nos testes
+// até os comandos da PV-011 consumi-lo.
+pub mod domain;
+pub mod infrastructure;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
