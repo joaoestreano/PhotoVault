@@ -22,6 +22,21 @@ mod infrastructure;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            // Inicialização do banco (PV-010): abre/cria o SQLite no
+            // diretório de dados do app, aplica as migrations e deixa a
+            // conexão disponível como estado para os próximos comandos.
+            // O frontend nunca acessa o banco diretamente.
+            use tauri::Manager;
+
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let database =
+                infrastructure::database::Database::open(&data_dir.join("photovault.db"))
+                    .map_err(|error| error.to_string())?;
+            app.manage(database);
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

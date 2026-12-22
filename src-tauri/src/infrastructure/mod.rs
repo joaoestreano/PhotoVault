@@ -6,3 +6,10 @@
 //!
 //! Limites de dependência: pode depender de `domain` (para implementar
 //! suas interfaces); não é acessada diretamente por `commands`.
+//!
+//! Persistência local (PV-010): [`database`] cuida da conexão SQLite
+//! (foreign_keys, WAL), das migrations versionadas e da inicialização;
+//! [`repositories`] implementa os repositórios do domínio.
+
+pub mod database;
+pub mod repositories;

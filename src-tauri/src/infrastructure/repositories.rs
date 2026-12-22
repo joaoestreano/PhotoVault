@@ -1,0 +1,605 @@
+//! Repositórios SQLite (PV-010): implementam as interfaces do domínio
+//! sobre a conexão de [`super::database::Database`].
+
+use rusqlite::{Row, params};
+
+use crate::domain::{
+    Album, AlbumRepository, Collection, CollectionRepository, FavoriteRepository, Media,
+    MediaRepository, MediaType, NewMedia, PersistenceError, PersistenceResult, SettingsRepository,
+    Tag, TagRepository,
+};
+
+use super::database::{Database, infrastructure_error};
+
+const MEDIA_COLUMNS: &str = "id, path, file_name, media_type, file_size, width, height, \
+                             duration_ms, taken_at, imported_at, hash, thumbnail_path, missing_at";
+
+fn media_from_row(row: &Row<'_>) -> rusqlite::Result<Media> {
+    let media_type: String = row.get(3)?;
+    Ok(Media {
+        id: row.get(0)?,
+        path: row.get(1)?,
+        file_name: row.get(2)?,
+        media_type: if media_type == "video" {
+            MediaType::Video
+        } else {
+            MediaType::Photo
+        },
+        file_size: row.get(4)?,
+        width: row.get(5)?,
+        height: row.get(6)?,
+        duration_ms: row.get(7)?,
+        taken_at: row.get(8)?,
+        imported_at: row.get(9)?,
+        hash: row.get(10)?,
+        thumbnail_path: row.get(11)?,
+        missing_at: row.get(12)?,
+    })
+}
+
+fn expect_one(changed: usize) -> PersistenceResult<()> {
+    if changed == 0 {
+        Err(PersistenceError::NotFound)
+    } else {
+        Ok(())
+    }
+}
+
+pub struct SqliteMediaRepository<'a> {
+    database: &'a Database,
+}
+
+impl<'a> SqliteMediaRepository<'a> {
+    pub fn new(database: &'a Database) -> Self {
+        Self { database }
+    }
+}
+
+impl MediaRepository for SqliteMediaRepository<'_> {
+    fn insert(&self, media: &NewMedia) -> PersistenceResult<Media> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT INTO media (path, file_name, media_type, file_size, width, height, \
+                 duration_ms, taken_at, imported_at, hash, thumbnail_path) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    media.path,
+                    media.file_name,
+                    media.media_type.as_str(),
+                    media.file_size,
+                    media.width,
+                    media.height,
+                    media.duration_ms,
+                    media.taken_at,
+                    media.imported_at,
+                    media.hash,
+                    media.thumbnail_path,
+                ],
+            )
+            .map_err(infrastructure_error)?;
+        let id = connection.last_insert_rowid();
+        drop(connection);
+        self.get_by_id(id)?.ok_or(PersistenceError::NotFound)
+    }
+
+    fn get_by_id(&self, id: i64) -> PersistenceResult<Option<Media>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(&format!("SELECT {MEDIA_COLUMNS} FROM media WHERE id = ?1"))
+            .map_err(infrastructure_error)?;
+        let mut rows = statement
+            .query_map([id], media_from_row)
+            .map_err(infrastructure_error)?;
+        match rows.next() {
+            Some(row) => row.map(Some).map_err(infrastructure_error),
+            None => Ok(None),
+        }
+    }
+
+    fn get_by_path(&self, path: &str) -> PersistenceResult<Option<Media>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(&format!(
+                "SELECT {MEDIA_COLUMNS} FROM media WHERE path = ?1"
+            ))
+            .map_err(infrastructure_error)?;
+        let mut rows = statement
+            .query_map([path], media_from_row)
+            .map_err(infrastructure_error)?;
+        match rows.next() {
+            Some(row) => row.map(Some).map_err(infrastructure_error),
+            None => Ok(None),
+        }
+    }
+
+    fn list(&self) -> PersistenceResult<Vec<Media>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(&format!(
+                "SELECT {MEDIA_COLUMNS} FROM media ORDER BY imported_at, id"
+            ))
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([], media_from_row)
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+
+    fn mark_missing(&self, id: i64, missing_at: &str) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute(
+                "UPDATE media SET missing_at = ?2 WHERE id = ?1",
+                params![id, missing_at],
+            )
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
+    fn clear_missing(&self, id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute("UPDATE media SET missing_at = NULL WHERE id = ?1", [id])
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
+    fn delete(&self, id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute("DELETE FROM media WHERE id = ?1", [id])
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+}
+
+pub struct SqliteAlbumRepository<'a> {
+    database: &'a Database,
+}
+
+impl<'a> SqliteAlbumRepository<'a> {
+    pub fn new(database: &'a Database) -> Self {
+        Self { database }
+    }
+}
+
+impl AlbumRepository for SqliteAlbumRepository<'_> {
+    fn create(&self, name: &str, description: Option<&str>, now: &str) -> PersistenceResult<Album> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT INTO album (name, description, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?3)",
+                params![name, description, now],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(Album {
+            id: connection.last_insert_rowid(),
+            name: name.to_string(),
+            description: description.map(str::to_string),
+            cover_media_id: None,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        })
+    }
+
+    fn list(&self) -> PersistenceResult<Vec<Album>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, name, description, cover_media_id, created_at, updated_at \
+                 FROM album ORDER BY name",
+            )
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(Album {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    description: row.get(2)?,
+                    cover_media_id: row.get(3)?,
+                    created_at: row.get(4)?,
+                    updated_at: row.get(5)?,
+                })
+            })
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+
+    fn add_media(&self, album_id: i64, media_id: i64, added_at: &str) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO album_media (album_id, media_id, added_at, position) \
+                 VALUES (?1, ?2, ?3, \
+                         (SELECT COALESCE(MAX(position), -1) + 1 FROM album_media \
+                          WHERE album_id = ?1))",
+                params![album_id, media_id, added_at],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(())
+    }
+
+    fn list_media(&self, album_id: i64) -> PersistenceResult<Vec<Media>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(&format!(
+                "SELECT {MEDIA_COLUMNS} FROM media \
+                 JOIN album_media ON album_media.media_id = media.id \
+                 WHERE album_media.album_id = ?1 \
+                 ORDER BY album_media.position, album_media.added_at"
+            ))
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([album_id], media_from_row)
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+}
+
+pub struct SqliteTagRepository<'a> {
+    database: &'a Database,
+}
+
+impl<'a> SqliteTagRepository<'a> {
+    pub fn new(database: &'a Database) -> Self {
+        Self { database }
+    }
+}
+
+impl TagRepository for SqliteTagRepository<'_> {
+    fn create_or_get(&self, name: &str, now: &str) -> PersistenceResult<Tag> {
+        let normalized = name.trim().to_lowercase();
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO tag (name, created_at) VALUES (?1, ?2)",
+                params![normalized, now],
+            )
+            .map_err(infrastructure_error)?;
+        connection
+            .query_row(
+                "SELECT id, name, created_at FROM tag WHERE name = ?1",
+                [&normalized],
+                |row| {
+                    Ok(Tag {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        created_at: row.get(2)?,
+                    })
+                },
+            )
+            .map_err(infrastructure_error)
+    }
+
+    fn tag_media(&self, media_id: i64, tag_id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO media_tag (media_id, tag_id) VALUES (?1, ?2)",
+                params![media_id, tag_id],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(())
+    }
+
+    fn list_for_media(&self, media_id: i64) -> PersistenceResult<Vec<Tag>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT tag.id, tag.name, tag.created_at FROM tag \
+                 JOIN media_tag ON media_tag.tag_id = tag.id \
+                 WHERE media_tag.media_id = ?1 ORDER BY tag.name",
+            )
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([media_id], |row| {
+                Ok(Tag {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    created_at: row.get(2)?,
+                })
+            })
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+}
+
+pub struct SqliteFavoriteRepository<'a> {
+    database: &'a Database,
+}
+
+impl<'a> SqliteFavoriteRepository<'a> {
+    pub fn new(database: &'a Database) -> Self {
+        Self { database }
+    }
+}
+
+impl FavoriteRepository for SqliteFavoriteRepository<'_> {
+    fn add(&self, media_id: i64, favorited_at: &str) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO favorite (media_id, favorited_at) VALUES (?1, ?2)",
+                params![media_id, favorited_at],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(())
+    }
+
+    fn remove(&self, media_id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        connection
+            .execute("DELETE FROM favorite WHERE media_id = ?1", [media_id])
+            .map_err(infrastructure_error)?;
+        Ok(())
+    }
+
+    fn is_favorite(&self, media_id: i64) -> PersistenceResult<bool> {
+        let connection = self.database.lock()?;
+        connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM favorite WHERE media_id = ?1)",
+                [media_id],
+                |row| row.get(0),
+            )
+            .map_err(infrastructure_error)
+    }
+
+    fn list(&self) -> PersistenceResult<Vec<Media>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(&format!(
+                "SELECT {MEDIA_COLUMNS} FROM media \
+                 JOIN favorite ON favorite.media_id = media.id \
+                 ORDER BY favorite.favorited_at DESC"
+            ))
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([], media_from_row)
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+}
+
+pub struct SqliteCollectionRepository<'a> {
+    database: &'a Database,
+}
+
+impl<'a> SqliteCollectionRepository<'a> {
+    pub fn new(database: &'a Database) -> Self {
+        Self { database }
+    }
+}
+
+impl CollectionRepository for SqliteCollectionRepository<'_> {
+    fn create(&self, name: &str, rule_json: &str, now: &str) -> PersistenceResult<Collection> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT INTO collection (name, rule_json, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?3)",
+                params![name, rule_json, now],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(Collection {
+            id: connection.last_insert_rowid(),
+            name: name.to_string(),
+            rule_json: rule_json.to_string(),
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        })
+    }
+
+    fn list(&self) -> PersistenceResult<Vec<Collection>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, name, rule_json, created_at, updated_at \
+                 FROM collection ORDER BY name",
+            )
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(Collection {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    rule_json: row.get(2)?,
+                    created_at: row.get(3)?,
+                    updated_at: row.get(4)?,
+                })
+            })
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+}
+
+pub struct SqliteSettingsRepository<'a> {
+    database: &'a Database,
+}
+
+impl<'a> SqliteSettingsRepository<'a> {
+    pub fn new(database: &'a Database) -> Self {
+        Self { database }
+    }
+}
+
+impl SettingsRepository for SqliteSettingsRepository<'_> {
+    fn get(&self, key: &str) -> PersistenceResult<Option<String>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare("SELECT value FROM settings WHERE key = ?1")
+            .map_err(infrastructure_error)?;
+        let mut rows = statement
+            .query_map([key], |row| row.get::<_, String>(0))
+            .map_err(infrastructure_error)?;
+        match rows.next() {
+            Some(row) => row.map(Some).map_err(infrastructure_error),
+            None => Ok(None),
+        }
+    }
+
+    fn set(&self, key: &str, value: &str, now: &str) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+                                                 updated_at = excluded.updated_at",
+                params![key, value, now],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: &str = "2026-12-22T20:00:00Z";
+
+    fn sample_media(path: &str) -> NewMedia {
+        NewMedia {
+            path: path.to_string(),
+            file_name: "foto.jpg".to_string(),
+            media_type: MediaType::Photo,
+            file_size: 1234,
+            width: Some(800),
+            height: Some(600),
+            duration_ms: None,
+            taken_at: Some("2026-12-20T12:00:00Z".to_string()),
+            imported_at: NOW.to_string(),
+            hash: Some("abc123".to_string()),
+            thumbnail_path: None,
+        }
+    }
+
+    #[test]
+    fn media_round_trip_and_missing_mark() {
+        let database = Database::open_in_memory().expect("banco");
+        let repository = SqliteMediaRepository::new(&database);
+
+        let inserted = repository
+            .insert(&sample_media("/fotos/foto.jpg"))
+            .expect("inserir");
+        assert_eq!(inserted.media_type, MediaType::Photo);
+        assert_eq!(
+            repository
+                .get_by_path("/fotos/foto.jpg")
+                .expect("buscar por path"),
+            Some(inserted.clone())
+        );
+        assert_eq!(repository.list().expect("listar").len(), 1);
+
+        // Ausente: marca sem apagar; volta: limpa a marca.
+        repository
+            .mark_missing(inserted.id, NOW)
+            .expect("marcar ausente");
+        let missing = repository
+            .get_by_id(inserted.id)
+            .expect("buscar")
+            .expect("registro preservado");
+        assert_eq!(missing.missing_at.as_deref(), Some(NOW));
+        repository.clear_missing(inserted.id).expect("limpar marca");
+        assert_eq!(
+            repository
+                .get_by_id(inserted.id)
+                .expect("buscar")
+                .expect("existe")
+                .missing_at,
+            None
+        );
+
+        repository.delete(inserted.id).expect("apagar");
+        assert_eq!(repository.get_by_id(inserted.id).expect("buscar"), None);
+    }
+
+    #[test]
+    fn album_tag_favorite_collection_and_settings() {
+        let database = Database::open_in_memory().expect("banco");
+        let media = SqliteMediaRepository::new(&database)
+            .insert(&sample_media("/fotos/foto.jpg"))
+            .expect("inserir mídia");
+
+        let albums = SqliteAlbumRepository::new(&database);
+        let album = albums
+            .create("Viagem", Some("férias"), NOW)
+            .expect("criar álbum");
+        albums
+            .add_media(album.id, media.id, NOW)
+            .expect("adicionar ao álbum");
+        albums
+            .add_media(album.id, media.id, NOW)
+            .expect("repetir é idempotente");
+        assert_eq!(albums.list().expect("listar álbuns").len(), 1);
+        assert_eq!(
+            albums.list_media(album.id).expect("mídias do álbum").len(),
+            1
+        );
+
+        let tags = SqliteTagRepository::new(&database);
+        let tag = tags.create_or_get("  Viagem ", NOW).expect("criar tag");
+        assert_eq!(tag.name, "viagem");
+        assert_eq!(
+            tags.create_or_get("VIAGEM", NOW).expect("tag existente").id,
+            tag.id
+        );
+        tags.tag_media(media.id, tag.id).expect("marcar mídia");
+        assert_eq!(
+            tags.list_for_media(media.id).expect("tags da mídia").len(),
+            1
+        );
+
+        let favorites = SqliteFavoriteRepository::new(&database);
+        assert!(!favorites.is_favorite(media.id).expect("não favorito"));
+        favorites.add(media.id, NOW).expect("favoritar");
+        assert!(favorites.is_favorite(media.id).expect("favorito"));
+        assert_eq!(favorites.list().expect("listar favoritos").len(), 1);
+        favorites.remove(media.id).expect("desfavoritar");
+        assert!(!favorites.is_favorite(media.id).expect("não favorito"));
+
+        let collections = SqliteCollectionRepository::new(&database);
+        collections
+            .create("Viagens", "{\"tag\":\"viagem\"}", NOW)
+            .expect("criar coleção");
+        assert_eq!(collections.list().expect("listar coleções").len(), 1);
+
+        let settings = SqliteSettingsRepository::new(&database);
+        assert_eq!(settings.get("tema").expect("sem tema"), None);
+        settings.set("tema", "escuro", NOW).expect("salvar tema");
+        settings.set("tema", "claro", NOW).expect("atualizar tema");
+        assert_eq!(
+            settings.get("tema").expect("tema").as_deref(),
+            Some("claro")
+        );
+    }
+
+    #[test]
+    fn deleting_media_cascades_links() {
+        let database = Database::open_in_memory().expect("banco");
+        let media_repository = SqliteMediaRepository::new(&database);
+        let media = media_repository
+            .insert(&sample_media("/fotos/foto.jpg"))
+            .expect("inserir mídia");
+        SqliteFavoriteRepository::new(&database)
+            .add(media.id, NOW)
+            .expect("favoritar");
+
+        media_repository.delete(media.id).expect("apagar mídia");
+        assert!(
+            SqliteFavoriteRepository::new(&database)
+                .list()
+                .expect("favoritos")
+                .is_empty(),
+            "favorite deveria cair em CASCADE"
+        );
+    }
+}
