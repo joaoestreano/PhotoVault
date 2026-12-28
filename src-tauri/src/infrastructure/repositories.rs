@@ -12,7 +12,8 @@ use crate::domain::{
 use super::database::{Database, infrastructure_error};
 
 const MEDIA_COLUMNS: &str = "id, path, file_name, media_type, file_size, width, height, \
-                             duration_ms, taken_at, imported_at, hash, thumbnail_path, missing_at";
+                             duration_ms, taken_at, imported_at, hash, thumbnail_path, missing_at, \
+                             camera_make, camera_model";
 
 fn media_from_row(row: &Row<'_>) -> rusqlite::Result<Media> {
     let media_type: String = row.get(3)?;
@@ -34,6 +35,8 @@ fn media_from_row(row: &Row<'_>) -> rusqlite::Result<Media> {
         hash: row.get(10)?,
         thumbnail_path: row.get(11)?,
         missing_at: row.get(12)?,
+        camera_make: row.get(13)?,
+        camera_model: row.get(14)?,
     })
 }
 
@@ -61,8 +64,9 @@ impl MediaRepository for SqliteMediaRepository<'_> {
         connection
             .execute(
                 "INSERT INTO media (path, file_name, media_type, file_size, width, height, \
-                 duration_ms, taken_at, imported_at, hash, thumbnail_path) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                 duration_ms, taken_at, imported_at, hash, thumbnail_path, camera_make, \
+                 camera_model) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     media.path,
                     media.file_name,
@@ -75,6 +79,8 @@ impl MediaRepository for SqliteMediaRepository<'_> {
                     media.imported_at,
                     media.hash,
                     media.thumbnail_path,
+                    media.camera_make,
+                    media.camera_model,
                 ],
             )
             .map_err(infrastructure_error)?;
@@ -144,6 +150,26 @@ impl MediaRepository for SqliteMediaRepository<'_> {
             .execute(
                 "UPDATE media SET hash = ?2 WHERE id = ?1",
                 params![id, hash],
+            )
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
+    fn update_metadata(
+        &self,
+        id: i64,
+        width: Option<i64>,
+        height: Option<i64>,
+        taken_at: Option<&str>,
+        camera_make: Option<&str>,
+        camera_model: Option<&str>,
+    ) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute(
+                "UPDATE media SET width = ?2, height = ?3, taken_at = ?4, \
+                 camera_make = ?5, camera_model = ?6 WHERE id = ?1",
+                params![id, width, height, taken_at, camera_make, camera_model],
             )
             .map_err(infrastructure_error)?;
         expect_one(changed)
@@ -471,6 +497,85 @@ impl SettingsRepository for SqliteSettingsRepository<'_> {
     }
 }
 
+pub struct SqliteWatchedDirectoryRepository<'a> {
+    database: &'a Database,
+}
+
+impl<'a> SqliteWatchedDirectoryRepository<'a> {
+    pub fn new(database: &'a Database) -> Self {
+        Self { database }
+    }
+}
+
+impl crate::domain::WatchedDirectoryRepository for SqliteWatchedDirectoryRepository<'_> {
+    fn add(&self, path: &str, now: &str) -> PersistenceResult<crate::domain::WatchedDirectory> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO watched_directory (path, created_at) \
+                 VALUES (?1, ?2)",
+                params![path, now],
+            )
+            .map_err(infrastructure_error)?;
+        connection
+            .query_row(
+                "SELECT id, path, created_at, last_scanned_at \
+                 FROM watched_directory WHERE path = ?1",
+                [path],
+                |row| {
+                    Ok(crate::domain::WatchedDirectory {
+                        id: row.get(0)?,
+                        path: row.get(1)?,
+                        created_at: row.get(2)?,
+                        last_scanned_at: row.get(3)?,
+                    })
+                },
+            )
+            .map_err(infrastructure_error)
+    }
+
+    fn list(&self) -> PersistenceResult<Vec<crate::domain::WatchedDirectory>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, path, created_at, last_scanned_at \
+                 FROM watched_directory ORDER BY path",
+            )
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(crate::domain::WatchedDirectory {
+                    id: row.get(0)?,
+                    path: row.get(1)?,
+                    created_at: row.get(2)?,
+                    last_scanned_at: row.get(3)?,
+                })
+            })
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+
+    fn remove(&self, id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute("DELETE FROM watched_directory WHERE id = ?1", [id])
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
+    fn mark_scanned(&self, id: i64, scanned_at: &str) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "UPDATE watched_directory SET last_scanned_at = ?2 WHERE id = ?1",
+                params![id, scanned_at],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,6 +595,8 @@ mod tests {
             imported_at: NOW.to_string(),
             hash: Some("abc123".to_string()),
             thumbnail_path: None,
+            camera_make: Some("Canon".to_string()),
+            camera_model: Some("Canon EOS R50".to_string()),
         }
     }
 
@@ -612,84 +719,5 @@ mod tests {
                 .is_empty(),
             "favorite deveria cair em CASCADE"
         );
-    }
-}
-
-pub struct SqliteWatchedDirectoryRepository<'a> {
-    database: &'a Database,
-}
-
-impl<'a> SqliteWatchedDirectoryRepository<'a> {
-    pub fn new(database: &'a Database) -> Self {
-        Self { database }
-    }
-}
-
-impl crate::domain::WatchedDirectoryRepository for SqliteWatchedDirectoryRepository<'_> {
-    fn add(&self, path: &str, now: &str) -> PersistenceResult<crate::domain::WatchedDirectory> {
-        let connection = self.database.lock()?;
-        connection
-            .execute(
-                "INSERT OR IGNORE INTO watched_directory (path, created_at) \
-                 VALUES (?1, ?2)",
-                params![path, now],
-            )
-            .map_err(infrastructure_error)?;
-        connection
-            .query_row(
-                "SELECT id, path, created_at, last_scanned_at \
-                 FROM watched_directory WHERE path = ?1",
-                [path],
-                |row| {
-                    Ok(crate::domain::WatchedDirectory {
-                        id: row.get(0)?,
-                        path: row.get(1)?,
-                        created_at: row.get(2)?,
-                        last_scanned_at: row.get(3)?,
-                    })
-                },
-            )
-            .map_err(infrastructure_error)
-    }
-
-    fn list(&self) -> PersistenceResult<Vec<crate::domain::WatchedDirectory>> {
-        let connection = self.database.lock()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT id, path, created_at, last_scanned_at \
-                 FROM watched_directory ORDER BY path",
-            )
-            .map_err(infrastructure_error)?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok(crate::domain::WatchedDirectory {
-                    id: row.get(0)?,
-                    path: row.get(1)?,
-                    created_at: row.get(2)?,
-                    last_scanned_at: row.get(3)?,
-                })
-            })
-            .map_err(infrastructure_error)?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(infrastructure_error)
-    }
-
-    fn remove(&self, id: i64) -> PersistenceResult<()> {
-        let connection = self.database.lock()?;
-        let changed = connection
-            .execute("DELETE FROM watched_directory WHERE id = ?1", [id])
-            .map_err(infrastructure_error)?;
-        expect_one(changed)
-    }
-
-    fn mark_scanned(&self, id: i64, scanned_at: &str) -> PersistenceResult<()> {
-        let connection = self.database.lock()?;
-        connection
-            .execute(
-                "UPDATE watched_directory SET last_scanned_at = ?2 WHERE id = ?1",
-                params![id, scanned_at],
-            )
-            .map_err(infrastructure_error)?;
-        Ok(())
     }
 }
