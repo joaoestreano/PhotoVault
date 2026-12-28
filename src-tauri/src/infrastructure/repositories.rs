@@ -138,6 +138,17 @@ impl MediaRepository for SqliteMediaRepository<'_> {
         expect_one(changed)
     }
 
+    fn update_hash(&self, id: i64, hash: &str) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute(
+                "UPDATE media SET hash = ?2 WHERE id = ?1",
+                params![id, hash],
+            )
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
     fn clear_missing(&self, id: i64) -> PersistenceResult<()> {
         let connection = self.database.lock()?;
         let changed = connection
@@ -601,5 +612,84 @@ mod tests {
                 .is_empty(),
             "favorite deveria cair em CASCADE"
         );
+    }
+}
+
+pub struct SqliteWatchedDirectoryRepository<'a> {
+    database: &'a Database,
+}
+
+impl<'a> SqliteWatchedDirectoryRepository<'a> {
+    pub fn new(database: &'a Database) -> Self {
+        Self { database }
+    }
+}
+
+impl crate::domain::WatchedDirectoryRepository for SqliteWatchedDirectoryRepository<'_> {
+    fn add(&self, path: &str, now: &str) -> PersistenceResult<crate::domain::WatchedDirectory> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO watched_directory (path, created_at) \
+                 VALUES (?1, ?2)",
+                params![path, now],
+            )
+            .map_err(infrastructure_error)?;
+        connection
+            .query_row(
+                "SELECT id, path, created_at, last_scanned_at \
+                 FROM watched_directory WHERE path = ?1",
+                [path],
+                |row| {
+                    Ok(crate::domain::WatchedDirectory {
+                        id: row.get(0)?,
+                        path: row.get(1)?,
+                        created_at: row.get(2)?,
+                        last_scanned_at: row.get(3)?,
+                    })
+                },
+            )
+            .map_err(infrastructure_error)
+    }
+
+    fn list(&self) -> PersistenceResult<Vec<crate::domain::WatchedDirectory>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, path, created_at, last_scanned_at \
+                 FROM watched_directory ORDER BY path",
+            )
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(crate::domain::WatchedDirectory {
+                    id: row.get(0)?,
+                    path: row.get(1)?,
+                    created_at: row.get(2)?,
+                    last_scanned_at: row.get(3)?,
+                })
+            })
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+
+    fn remove(&self, id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute("DELETE FROM watched_directory WHERE id = ?1", [id])
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
+    fn mark_scanned(&self, id: i64, scanned_at: &str) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "UPDATE watched_directory SET last_scanned_at = ?2 WHERE id = ?1",
+                params![id, scanned_at],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(())
     }
 }

@@ -71,6 +71,7 @@ pub fn list_media(database: State<'_, Arc<Database>>) -> Result<Vec<MediaDto>, S
 pub struct ImportSummaryDto {
     pub imported: usize,
     pub already_cataloged: usize,
+    pub marked_missing: usize,
     pub errors: Vec<ImportErrorDto>,
 }
 
@@ -86,6 +87,7 @@ impl From<crate::domain::ImportSummary> for ImportSummaryDto {
         Self {
             imported: summary.imported,
             already_cataloged: summary.already_cataloged,
+            marked_missing: summary.marked_missing,
             errors: summary
                 .errors
                 .into_iter()
@@ -109,4 +111,122 @@ pub fn import_files(database: State<'_, Arc<Database>>, paths: Vec<String>) -> I
 #[tauri::command]
 pub fn index_directory(database: State<'_, Arc<Database>>, path: String) -> ImportSummaryDto {
     crate::infrastructure::files::index_directory(&database, std::path::Path::new(&path)).into()
+}
+
+/// Diretório monitorado exposto ao frontend (PV-016).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchedDirectoryDto {
+    pub id: i64,
+    pub path: String,
+    pub created_at: String,
+    pub last_scanned_at: Option<String>,
+}
+
+impl From<crate::domain::WatchedDirectory> for WatchedDirectoryDto {
+    fn from(directory: crate::domain::WatchedDirectory) -> Self {
+        Self {
+            id: directory.id,
+            path: directory.path,
+            created_at: directory.created_at,
+            last_scanned_at: directory.last_scanned_at,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn list_watched_directories(
+    database: State<'_, Arc<Database>>,
+) -> Result<Vec<WatchedDirectoryDto>, String> {
+    use crate::domain::WatchedDirectoryRepository;
+    let repository =
+        crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database);
+    Ok(repository
+        .list()
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .map(WatchedDirectoryDto::from)
+        .collect())
+}
+
+/// Registra um diretório para monitoramento e já sincroniza (PV-016).
+#[tauri::command]
+pub fn add_watched_directory(
+    database: State<'_, Arc<Database>>,
+    path: String,
+) -> Result<ImportSummaryDto, String> {
+    use crate::domain::WatchedDirectoryRepository;
+    if !std::path::Path::new(&path).is_dir() {
+        return Err("diretório não encontrado ou inacessível".to_string());
+    }
+    let repository =
+        crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database);
+    let directory = repository
+        .add(&path, &crate::application::catalog::now_iso())
+        .map_err(|error| error.to_string())?;
+    Ok(crate::infrastructure::files::sync_watched_directory(&database, &directory).into())
+}
+
+#[tauri::command]
+pub fn remove_watched_directory(database: State<'_, Arc<Database>>, id: i64) -> Result<(), String> {
+    use crate::domain::WatchedDirectoryRepository;
+    crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database)
+        .remove(id)
+        .map_err(|error| error.to_string())
+}
+
+/// Sincroniza agora todos os diretórios monitorados (PV-016).
+#[tauri::command]
+pub fn sync_watched_directories(database: State<'_, Arc<Database>>) -> ImportSummaryDto {
+    use crate::domain::WatchedDirectoryRepository;
+    let directories =
+        crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database)
+            .list()
+            .unwrap_or_default();
+    let mut total = crate::domain::ImportSummary::default();
+    for directory in &directories {
+        let summary = crate::infrastructure::files::sync_watched_directory(&database, directory);
+        total.imported += summary.imported;
+        total.already_cataloged += summary.already_cataloged;
+        total.marked_missing += summary.marked_missing;
+        total.errors.extend(summary.errors);
+    }
+    total.into()
+}
+
+/// Grupo de duplicados exposto ao frontend (PV-017).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroupDto {
+    pub hash: String,
+    pub media: Vec<MediaDto>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicatesDto {
+    pub groups: Vec<DuplicateGroupDto>,
+    pub errors: Vec<ImportErrorDto>,
+}
+
+/// Calcula hashes pendentes e agrupa duplicados (PV-017).
+#[tauri::command]
+pub fn find_duplicates(database: State<'_, Arc<Database>>) -> DuplicatesDto {
+    let (groups, errors) = crate::infrastructure::files::find_duplicates(&database);
+    DuplicatesDto {
+        groups: groups
+            .into_iter()
+            .map(|group| DuplicateGroupDto {
+                hash: group.hash,
+                media: group.media.into_iter().map(MediaDto::from).collect(),
+            })
+            .collect(),
+        errors: errors
+            .into_iter()
+            .map(|error| ImportErrorDto {
+                path: error.path,
+                message: error.message,
+            })
+            .collect(),
+    }
 }

@@ -14,7 +14,13 @@ use rusqlite::Connection;
 use crate::domain::{PersistenceError, PersistenceResult};
 
 /// Migrations em ordem de aplicação: (versão, SQL).
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../../migrations/0001_initial.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[
+    (1, include_str!("../../migrations/0001_initial.sql")),
+    (
+        2,
+        include_str!("../../migrations/0002_watched_directory.sql"),
+    ),
+];
 
 /// Banco local do PhotoVault: uma conexão SQLite protegida por mutex,
 /// compartilhada pelos repositórios.
@@ -124,7 +130,7 @@ mod tests {
     #[test]
     fn migrations_create_all_tables_and_are_idempotent() {
         let database = Database::open_in_memory().expect("abrir banco em memória");
-        assert_eq!(database.schema_version().expect("versão"), 1);
+        assert_eq!(database.schema_version().expect("versão"), 2);
 
         let connection = database.lock().expect("lock");
         let tables: i64 = connection

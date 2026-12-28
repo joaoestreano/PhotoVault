@@ -40,13 +40,20 @@ pub fn run() {
             let database =
                 infrastructure::database::Database::open(&data_dir.join("photovault.db"))
                     .map_err(|error| error.to_string())?;
-            app.manage(std::sync::Arc::new(database));
+            let database = std::sync::Arc::new(database);
+            infrastructure::watcher::spawn(database.clone(), app.handle().clone());
+            app.manage(database);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_media,
             commands::import_files,
-            commands::index_directory
+            commands::index_directory,
+            commands::list_watched_directories,
+            commands::add_watched_directory,
+            commands::remove_watched_directory,
+            commands::sync_watched_directories,
+            commands::find_duplicates
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

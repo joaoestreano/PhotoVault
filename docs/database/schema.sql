@@ -71,3 +71,11 @@ CREATE TABLE settings (
     value      TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- PV-016: diretórios monitorados (migration 0002).
+CREATE TABLE watched_directory (
+    id              INTEGER PRIMARY KEY,
+    path            TEXT NOT NULL UNIQUE,
+    created_at      TEXT NOT NULL,
+    last_scanned_at TEXT
+);

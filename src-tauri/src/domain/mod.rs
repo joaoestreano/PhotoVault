@@ -123,6 +123,8 @@ pub trait MediaRepository {
     fn list(&self) -> PersistenceResult<Vec<Media>>;
     /// Marca o arquivo como ausente sem apagar o registro.
     fn mark_missing(&self, id: i64, missing_at: &str) -> PersistenceResult<()>;
+    /// Persiste o SHA-256 do conteúdo (PV-017).
+    fn update_hash(&self, id: i64, hash: &str) -> PersistenceResult<()>;
     /// Limpa a marca de ausente quando o arquivo volta.
     fn clear_missing(&self, id: i64) -> PersistenceResult<()>;
     fn delete(&self, id: i64) -> PersistenceResult<()>;
@@ -172,5 +174,83 @@ pub struct ImportError {
 pub struct ImportSummary {
     pub imported: usize,
     pub already_cataloged: usize,
+    /// Registros marcados como ausentes numa sincronização (PV-016).
+    pub marked_missing: usize,
     pub errors: Vec<ImportError>,
+}
+
+/// Diretório autorizado para monitoramento (PV-016).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchedDirectory {
+    pub id: i64,
+    pub path: String,
+    pub created_at: String,
+    pub last_scanned_at: Option<String>,
+}
+
+pub trait WatchedDirectoryRepository {
+    /// Registra o diretório ou devolve o registro existente.
+    fn add(&self, path: &str, now: &str) -> PersistenceResult<WatchedDirectory>;
+    fn list(&self) -> PersistenceResult<Vec<WatchedDirectory>>;
+    fn remove(&self, id: i64) -> PersistenceResult<()>;
+    fn mark_scanned(&self, id: i64, scanned_at: &str) -> PersistenceResult<()>;
+}
+
+/// Grupo de mídias com o mesmo conteúdo (PV-017).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateGroup {
+    pub hash: String,
+    pub media: Vec<Media>,
+}
+
+/// Agrupa por hash idêntico; grupos de um item não são duplicados.
+pub fn group_duplicates(media: Vec<Media>) -> Vec<DuplicateGroup> {
+    let mut by_hash: std::collections::BTreeMap<String, Vec<Media>> =
+        std::collections::BTreeMap::new();
+    for item in media {
+        if let Some(hash) = &item.hash {
+            by_hash.entry(hash.clone()).or_default().push(item);
+        }
+    }
+    by_hash
+        .into_iter()
+        .filter(|(_, items)| items.len() > 1)
+        .map(|(hash, media)| DuplicateGroup { hash, media })
+        .collect()
+}
+
+#[cfg(test)]
+mod duplicate_tests {
+    use super::*;
+
+    fn media(id: i64, hash: Option<&str>) -> Media {
+        Media {
+            id,
+            path: format!("/fotos/{id}.jpg"),
+            file_name: format!("{id}.jpg"),
+            media_type: MediaType::Photo,
+            file_size: 10,
+            width: None,
+            height: None,
+            duration_ms: None,
+            taken_at: None,
+            imported_at: "2026-12-28T00:00:00Z".to_string(),
+            hash: hash.map(str::to_string),
+            thumbnail_path: None,
+            missing_at: None,
+        }
+    }
+
+    #[test]
+    fn groups_only_identical_hashes() {
+        let groups = group_duplicates(vec![
+            media(1, Some("aaa")),
+            media(2, Some("bbb")),
+            media(3, Some("aaa")),
+            media(4, None),
+        ]);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].hash, "aaa");
+        assert_eq!(groups[0].media.len(), 2);
+    }
 }

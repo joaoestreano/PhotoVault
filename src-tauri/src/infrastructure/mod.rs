@@ -13,4 +13,6 @@
 
 pub mod database;
 pub mod files;
+pub mod hash;
 pub mod repositories;
+pub mod watcher;

@@ -1,5 +1,5 @@
-//! Acesso ao sistema de arquivos: importação (PV-014) e indexação
-//! de diretórios (PV-015).
+//! Acesso ao sistema de arquivos: importação (PV-014), indexação
+//! (PV-015) e sincronização de diretórios monitorados (PV-016).
 //!
 //! Importar é catalogar: o arquivo original nunca é movido, renomeado
 //! ou alterado. Cada arquivo é validado (existência, ser arquivo,
@@ -156,12 +156,11 @@ pub fn scan_directory(root: &Path) -> ScanResult {
 pub fn index_directory(database: &Database, root: &Path) -> ImportSummary {
     if !root.is_dir() {
         return ImportSummary {
-            imported: 0,
-            already_cataloged: 0,
             errors: vec![ImportError {
                 path: root.to_string_lossy().to_string(),
                 message: "diretório não encontrado ou inacessível".to_string(),
             }],
+            ..ImportSummary::default()
         };
     }
     let scan = scan_directory(root);
@@ -173,6 +172,74 @@ pub fn index_directory(database: &Database, root: &Path) -> ImportSummary {
     let mut summary = import_paths(database, &paths);
     summary.errors.extend(scan.errors);
     summary
+}
+
+/// Sincroniza um diretório monitorado (PV-016): importa arquivos
+/// novos, limpa a marca de ausente dos que voltaram e marca como
+/// ausentes (sem apagar o registro) os catalogados sob o diretório
+/// que sumiram do disco. Alterações durante a varredura aparecem como
+/// erro ou são reconciliadas na próxima sincronização — nunca geram
+/// registro duplicado, pois a chave é o caminho.
+pub fn sync_watched_directory(
+    database: &Database,
+    directory: &crate::domain::WatchedDirectory,
+) -> ImportSummary {
+    let root = Path::new(&directory.path);
+    if !root.is_dir() {
+        return ImportSummary {
+            errors: vec![ImportError {
+                path: directory.path.clone(),
+                message: "diretório monitorado inacessível".to_string(),
+            }],
+            ..ImportSummary::default()
+        };
+    }
+    let scan = scan_directory(root);
+    let found: std::collections::HashSet<String> = scan
+        .files
+        .iter()
+        .map(|path| absolute_path(path).to_string_lossy().to_string())
+        .collect();
+    let paths: Vec<String> = found.iter().cloned().collect();
+    let mut summary = import_paths(database, &paths);
+    summary.errors.extend(scan.errors);
+
+    let repository = SqliteMediaRepository::new(database);
+    if let Ok(cataloged) = repository.list() {
+        let now = now_iso();
+        for media in cataloged {
+            let under_root = Path::new(&media.path).starts_with(root);
+            if under_root
+                && !found.contains(&media.path)
+                && media.missing_at.is_none()
+                && repository.mark_missing(media.id, &now).is_ok()
+            {
+                summary.marked_missing += 1;
+            }
+        }
+    }
+
+    use crate::domain::WatchedDirectoryRepository;
+    let _ = super::repositories::SqliteWatchedDirectoryRepository::new(database)
+        .mark_scanned(directory.id, &now_iso());
+    summary
+}
+
+/// Sincroniza todos os diretórios monitorados. Devolve `true` se o
+/// catálogo mudou (importações ou ausências novas).
+pub fn sync_all_watched(database: &Database) -> bool {
+    use crate::domain::WatchedDirectoryRepository;
+    let directories = super::repositories::SqliteWatchedDirectoryRepository::new(database)
+        .list()
+        .unwrap_or_default();
+    let mut changed = false;
+    for directory in &directories {
+        let summary = sync_watched_directory(database, directory);
+        if summary.imported > 0 || summary.marked_missing > 0 {
+            changed = true;
+        }
+    }
+    changed
 }
 
 #[cfg(test)]
@@ -245,5 +312,121 @@ mod tests {
         assert_eq!(missing.errors.len(), 1);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sync_detects_new_and_removed_files() {
+        use crate::domain::WatchedDirectoryRepository;
+
+        let root =
+            std::env::temp_dir().join(format!("photovault-pv016-test-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("criar pasta");
+        std::fs::write(root.join("um.jpg"), b"1").expect("um.jpg");
+
+        let database = Database::open_in_memory().expect("banco");
+        let watched = super::super::repositories::SqliteWatchedDirectoryRepository::new(&database)
+            .add(&root.to_string_lossy(), &now_iso())
+            .expect("registrar diretório");
+
+        let first = sync_watched_directory(&database, &watched);
+        assert_eq!(first.imported, 1);
+        assert_eq!(first.marked_missing, 0);
+
+        // Novo arquivo aparece; o antigo some do disco.
+        std::fs::write(root.join("dois.jpg"), b"2").expect("dois.jpg");
+        std::fs::remove_file(root.join("um.jpg")).expect("remover um.jpg");
+        let second = sync_watched_directory(&database, &watched);
+        assert_eq!(second.imported, 1);
+        assert_eq!(second.marked_missing, 1);
+
+        let repository = SqliteMediaRepository::new(&database);
+        let media = repository.list().expect("listar");
+        assert_eq!(media.len(), 2, "registro ausente é preservado");
+        assert_eq!(
+            media
+                .iter()
+                .filter(|item| item.missing_at.is_some())
+                .count(),
+            1
+        );
+
+        // Arquivo volta: marca de ausente é limpa.
+        std::fs::write(root.join("um.jpg"), b"1").expect("um.jpg de volta");
+        let third = sync_watched_directory(&database, &watched);
+        assert_eq!(third.imported, 0);
+        assert_eq!(third.marked_missing, 0);
+        assert!(
+            repository
+                .list()
+                .expect("listar")
+                .iter()
+                .all(|item| item.missing_at.is_none())
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// Calcula e persiste o SHA-256 das mídias ainda sem hash e devolve
+/// os grupos de duplicados (PV-017).
+/// Arquivo inacessível vira erro no resumo e não bloqueia os demais;
+/// identificar duplicados nunca apaga nem altera originais (RN-011).
+pub fn find_duplicates(
+    database: &Database,
+) -> (Vec<crate::domain::DuplicateGroup>, Vec<ImportError>) {
+    let repository = SqliteMediaRepository::new(database);
+    let mut errors = Vec::new();
+    let cataloged = repository.list().unwrap_or_default();
+    for media in &cataloged {
+        if media.hash.is_some() || media.missing_at.is_some() {
+            continue;
+        }
+        match super::hash::sha256_file_hex(Path::new(&media.path)) {
+            Ok(hash) => {
+                if let Err(error) = repository.update_hash(media.id, &hash) {
+                    errors.push(ImportError {
+                        path: media.path.clone(),
+                        message: error.to_string(),
+                    });
+                }
+            }
+            Err(error) => errors.push(ImportError {
+                path: media.path.clone(),
+                message: format!("não foi possível ler o arquivo: {error}"),
+            }),
+        }
+    }
+    let refreshed = repository.list().unwrap_or_default();
+    (crate::domain::group_duplicates(refreshed), errors)
+}
+
+#[cfg(test)]
+mod duplicates_tests {
+    use super::*;
+
+    #[test]
+    fn duplicates_group_identical_content() {
+        let dir =
+            std::env::temp_dir().join(format!("photovault-pv017-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("criar pasta");
+        std::fs::write(dir.join("a.jpg"), b"mesmo-conteudo").expect("a");
+        std::fs::write(dir.join("b.jpg"), b"mesmo-conteudo").expect("b");
+        std::fs::write(dir.join("c.jpg"), b"outro").expect("c");
+
+        let database = Database::open_in_memory().expect("banco");
+        let summary = index_directory(&database, &dir);
+        assert_eq!(summary.imported, 3);
+
+        let (groups, errors) = find_duplicates(&database);
+        assert_eq!(errors.len(), 0);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].media.len(), 2);
+        assert_eq!(groups[0].hash.len(), 64);
+
+        // Hash persistido: segunda chamada não recalcula nem muda grupos.
+        let (again, _) = find_duplicates(&database);
+        assert_eq!(again.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

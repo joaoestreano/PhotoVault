@@ -46,3 +46,27 @@ export async function pickDirectory(): Promise<string | null> {
 export function indexDirectory(path: string): Promise<ImportSummary> {
   return invoke<ImportSummary>("index_directory", { path });
 }
+
+import type { WatchedDirectory } from "../types/media";
+
+export function listWatchedDirectories(): Promise<WatchedDirectory[]> {
+  return invoke<WatchedDirectory[]>("list_watched_directories");
+}
+
+export function addWatchedDirectory(path: string): Promise<ImportSummary> {
+  return invoke<ImportSummary>("add_watched_directory", { path });
+}
+
+export function removeWatchedDirectory(id: number): Promise<void> {
+  return invoke<void>("remove_watched_directory", { id });
+}
+
+export function syncWatchedDirectories(): Promise<ImportSummary> {
+  return invoke<ImportSummary>("sync_watched_directories");
+}
+
+import type { DuplicatesResult } from "../types/media";
+
+export function findDuplicates(): Promise<DuplicatesResult> {
+  return invoke<DuplicatesResult>("find_duplicates");
+}

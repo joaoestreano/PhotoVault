@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   Alert,
   Button,
@@ -131,6 +132,18 @@ export default function Gallery({
       cancelled = true;
     };
   }, [applyMedia, refreshToken]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen("catalog-changed", () => {
+      void load();
+    })
+      .then((stop) => {
+        unlisten = stop;
+      })
+      .catch(() => undefined);
+    return () => unlisten?.();
+  }, [load]);
 
   const handleSelect = useCallback(
     (media: Media, event: React.MouseEvent) => {

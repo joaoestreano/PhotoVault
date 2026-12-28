@@ -24,5 +24,23 @@ export interface ImportError {
 export interface ImportSummary {
   imported: number;
   alreadyCataloged: number;
+  markedMissing: number;
+  errors: ImportError[];
+}
+
+export interface WatchedDirectory {
+  id: number;
+  path: string;
+  createdAt: string;
+  lastScannedAt: string | null;
+}
+
+export interface DuplicateGroup {
+  hash: string;
+  media: Media[];
+}
+
+export interface DuplicatesResult {
+  groups: DuplicateGroup[];
   errors: ImportError[];
 }
