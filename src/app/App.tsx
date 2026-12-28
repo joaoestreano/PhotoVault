@@ -1,10 +1,13 @@
 import { useState } from "react";
 import Sidebar from "./Sidebar";
 import { SECTIONS, type SectionId } from "./sections";
+import { Button, EmptyState, Modal } from "../components";
 import "../styles/app.css";
+import "../styles/components.css";
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<SectionId>("biblioteca");
+  const [aboutOpen, setAboutOpen] = useState(false);
   const section =
     SECTIONS.find((item) => item.id === activeSection) ?? SECTIONS[0];
 
@@ -13,21 +16,34 @@ export default function App() {
       <Sidebar activeSection={activeSection} onNavigate={setActiveSection} />
 
       <main className="content">
-        <header className="content__header">
-          <h1>{section.title}</h1>
-          <p>{section.description}</p>
+        <header className="content__header content__header--row">
+          <div>
+            <h1>{section.title}</h1>
+            <p>{section.description}</p>
+          </div>
+          <Button variant="ghost" onClick={() => setAboutOpen(true)}>
+            Sobre
+          </Button>
         </header>
 
         <section className="content__body" aria-label={section.title}>
-          <div className="empty-state">
-            <span className="empty-state__icon" aria-hidden="true">
-              {section.icon}
-            </span>
-            <h2>{section.emptyTitle}</h2>
-            <p>{section.emptyDescription}</p>
-          </div>
+          <EmptyState
+            icon={section.icon}
+            title={section.emptyTitle}
+            description={section.emptyDescription}
+          />
         </section>
       </main>
+
+      {aboutOpen ? (
+        <Modal title="Sobre o PhotoVault" onClose={() => setAboutOpen(false)}>
+          <p>
+            O PhotoVault cataloga suas fotos e vídeos localmente, sem mover nem
+            alterar os arquivos originais. O catálogo fica em um banco SQLite no
+            seu computador.
+          </p>
+        </Modal>
+      ) : null}
     </div>
   );
 }
