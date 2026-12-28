@@ -39,9 +39,10 @@ pub fn run() {
             let database =
                 infrastructure::database::Database::open(&data_dir.join("photovault.db"))
                     .map_err(|error| error.to_string())?;
-            app.manage(database);
+            app.manage(std::sync::Arc::new(database));
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![commands::list_media])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

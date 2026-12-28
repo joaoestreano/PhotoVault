@@ -1,0 +1,139 @@
+/* Galeria (PV-013): grade, cartões e seleção. */
+.gallery__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  color: var(--pv-text-muted);
+}
+
+.gallery__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.gallery__toolbar .gallery__actions {
+  margin-top: 0;
+}
+
+.gallery__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px;
+}
+
+.media-card {
+  overflow: hidden;
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius);
+  background: var(--pv-surface);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.media-card:hover,
+.media-card:focus-visible {
+  border-color: var(--pv-accent);
+  outline: none;
+}
+
+.media-card--selected {
+  border-color: var(--pv-accent);
+  box-shadow: 0 0 0 2px var(--pv-accent);
+}
+
+.media-card--missing {
+  opacity: 0.65;
+}
+
+.media-card--skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  cursor: default;
+}
+
+.media-card__thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 120px;
+  background: linear-gradient(135deg, var(--pv-surface-raised), var(--pv-bg));
+  color: var(--pv-accent);
+  font-size: 2rem;
+}
+
+.media-card__check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--pv-accent);
+  color: var(--pv-accent-contrast);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.media-card__badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pv-danger);
+  color: #2b0606;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.media-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px 12px;
+}
+
+.media-card__info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+
+.media-card__info span {
+  color: var(--pv-text-muted);
+  font-size: 0.8125rem;
+}
+
+.media-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+.media-detail div {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 12px;
+}
+
+.media-detail dt {
+  color: var(--pv-text-muted);
+  font-weight: 600;
+}
+
+.media-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--pv-text);
+}

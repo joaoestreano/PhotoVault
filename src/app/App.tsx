@@ -2,6 +2,7 @@ import { useState } from "react";
 import Sidebar from "./Sidebar";
 import { SECTIONS, type SectionId } from "./sections";
 import { Button, EmptyState, Modal } from "../components";
+import Gallery from "../features/gallery/Gallery";
 import "../styles/app.css";
 import "../styles/components.css";
 
@@ -27,11 +28,15 @@ export default function App() {
         </header>
 
         <section className="content__body" aria-label={section.title}>
-          <EmptyState
-            icon={section.icon}
-            title={section.emptyTitle}
-            description={section.emptyDescription}
-          />
+          {section.id === "biblioteca" ? (
+            <Gallery />
+          ) : (
+            <EmptyState
+              icon={section.icon}
+              title={section.emptyTitle}
+              description={section.emptyDescription}
+            />
+          )}
         </section>
       </main>
 
