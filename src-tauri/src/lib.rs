@@ -27,6 +27,7 @@ pub mod infrastructure;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Inicialização do banco (PV-010): abre/cria o SQLite no
             // diretório de dados do app, aplica as migrations e deixa a
@@ -42,7 +43,10 @@ pub fn run() {
             app.manage(std::sync::Arc::new(database));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::list_media])
+        .invoke_handler(tauri::generate_handler![
+            commands::list_media,
+            commands::import_files
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

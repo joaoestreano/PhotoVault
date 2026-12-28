@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, EmptyState, Modal, Skeleton } from "../../components";
-import { listMedia } from "../../services/catalog";
+import {
+  Alert,
+  Button,
+  EmptyState,
+  Modal,
+  Skeleton,
+  useToast,
+} from "../../components";
+import { importFiles, listMedia, pickFiles } from "../../services/catalog";
+import type { ImportSummary } from "../../types/media";
 import type { Media } from "../../types/media";
 import MediaCard from "./MediaCard";
 import { formatFileSize } from "./format";
@@ -20,6 +28,9 @@ export default function Gallery({
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [detail, setDetail] = useState<Media | null>(null);
   const lastClicked = useRef<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<ImportSummary | null>(null);
+  const toast = useToast();
 
   const applyMedia = useCallback((media: Media[]) => {
     setState({ status: "ready", media });
@@ -41,6 +52,35 @@ export default function Gallery({
       });
     }
   }, [applyMedia]);
+
+  const handleImport = useCallback(async () => {
+    try {
+      const paths = await pickFiles();
+      if (!paths || paths.length === 0) return;
+      setImporting(true);
+      const summary = await importFiles(paths);
+      await load();
+      if (summary.errors.length > 0) {
+        setImportResult(summary);
+      } else {
+        toast(
+          "success",
+          summary.imported > 0
+            ? `${summary.imported} arquivo(s) importado(s).`
+            : "Nenhum arquivo novo: tudo já estava catalogado.",
+        );
+      }
+    } catch (error) {
+      toast(
+        "error",
+        error instanceof Error
+          ? `Falha na importação: ${error.message}`
+          : "Falha na importação.",
+      );
+    } finally {
+      setImporting(false);
+    }
+  }, [load, toast]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,6 +138,25 @@ export default function Gallery({
     [state],
   );
 
+  const importModal = importResult ? (
+    <Modal
+      title="Resultado da importação"
+      onClose={() => setImportResult(null)}
+    >
+      <p>
+        {importResult.imported} importado(s), {importResult.alreadyCataloged} já
+        catalogado(s), {importResult.errors.length} com erro:
+      </p>
+      <ul className="import-errors">
+        {importResult.errors.map((error) => (
+          <li key={error.path}>
+            <strong>{error.path}</strong> — {error.message}
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  ) : null;
+
   if (state.status === "loading") {
     return (
       <div className="gallery" aria-busy="true" aria-label="Carregando galeria">
@@ -131,16 +190,25 @@ export default function Gallery({
 
   if (state.media.length === 0) {
     return (
-      <EmptyState
-        icon="▦"
-        title="Nenhuma mídia catalogada ainda"
-        description="Importe arquivos ou indexe uma pasta para começar a montar sua biblioteca. Os originais não são movidos nem alterados."
-      />
+      <>
+        {importModal}
+        <EmptyState
+          icon="▦"
+          title="Nenhuma mídia catalogada ainda"
+          description="Importe arquivos ou indexe uma pasta para começar a montar sua biblioteca. Os originais não são movidos nem alterados."
+          action={
+            <Button loading={importing} onClick={() => void handleImport()}>
+              Importar arquivos
+            </Button>
+          }
+        />
+      </>
     );
   }
 
   return (
     <div className="gallery">
+      {importModal}
       <div className="gallery__toolbar">
         <span>
           {state.media.length} {state.media.length === 1 ? "item" : "itens"}
@@ -149,6 +217,9 @@ export default function Gallery({
             : ""}
         </span>
         <div className="gallery__actions">
+          <Button loading={importing} onClick={() => void handleImport()}>
+            Importar arquivos
+          </Button>
           <Button
             variant="ghost"
             onClick={() =>

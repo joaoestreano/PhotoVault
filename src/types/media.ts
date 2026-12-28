@@ -15,3 +15,14 @@ export interface Media {
   cameraMake?: string | null;
   cameraModel?: string | null;
 }
+
+export interface ImportError {
+  path: string;
+  message: string;
+}
+
+export interface ImportSummary {
+  imported: number;
+  alreadyCataloged: number;
+  errors: ImportError[];
+}

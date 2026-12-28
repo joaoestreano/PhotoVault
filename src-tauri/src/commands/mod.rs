@@ -64,3 +64,43 @@ pub fn list_media(database: State<'_, Arc<Database>>) -> Result<Vec<MediaDto>, S
     let media = repository.list().map_err(|error| error.to_string())?;
     Ok(media.into_iter().map(MediaDto::from).collect())
 }
+
+/// Resultado de importação exposto ao frontend (PV-014).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSummaryDto {
+    pub imported: usize,
+    pub already_cataloged: usize,
+    pub errors: Vec<ImportErrorDto>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportErrorDto {
+    pub path: String,
+    pub message: String,
+}
+
+impl From<crate::domain::ImportSummary> for ImportSummaryDto {
+    fn from(summary: crate::domain::ImportSummary) -> Self {
+        Self {
+            imported: summary.imported,
+            already_cataloged: summary.already_cataloged,
+            errors: summary
+                .errors
+                .into_iter()
+                .map(|error| ImportErrorDto {
+                    path: error.path,
+                    message: error.message,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Importa arquivos escolhidos pelo usuário (PV-014). Valida extensão
+/// e existência no backend; erros voltam por arquivo.
+#[tauri::command]
+pub fn import_files(database: State<'_, Arc<Database>>, paths: Vec<String>) -> ImportSummaryDto {
+    crate::infrastructure::files::import_paths(&database, &paths).into()
+}

@@ -6,3 +6,5 @@
 //!
 //! Limites de dependência: pode depender de `domain` e das interfaces
 //! que ele define; não conhece Tauri, SQLite nem o sistema de arquivos.
+
+pub mod catalog;

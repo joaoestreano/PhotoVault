@@ -158,3 +158,19 @@ pub trait SettingsRepository {
     fn get(&self, key: &str) -> PersistenceResult<Option<String>>;
     fn set(&self, key: &str, value: &str, now: &str) -> PersistenceResult<()>;
 }
+
+/// Erro de importação de um arquivo específico (PV-014). A importação
+/// continua nos demais arquivos; nada é inventado nem apagado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportError {
+    pub path: String,
+    pub message: String,
+}
+
+/// Resultado de uma importação/indexação (PV-014/PV-015).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportSummary {
+    pub imported: usize,
+    pub already_cataloged: usize,
+    pub errors: Vec<ImportError>,
+}
