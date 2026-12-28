@@ -1,18 +1,210 @@
+/* Identidade visual do PhotoVault (PV-011): tema escuro azul-petróleo
+   com acento ciano, escolhido por João em 23/12/2026. */
 :root {
+  --pv-bg: #04252b;
+  --pv-surface: #07333b;
+  --pv-surface-raised: #0a4149;
+  --pv-border: #14505a;
+  --pv-text: #e6f4f6;
+  --pv-text-muted: #9fc3c9;
+  --pv-accent: #22d3ee;
+  --pv-accent-strong: #0891b2;
+  --pv-accent-contrast: #032830;
+  --pv-danger: #f87171;
+  --pv-success: #34d399;
+  --pv-radius: 12px;
+  --pv-sidebar-width: 248px;
+
   font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
-  color: #1f2430;
-  background-color: #f6f7f9;
+  color: var(--pv-text);
+  background-color: var(--pv-bg);
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
+  background-color: var(--pv-bg);
+}
+
+button {
+  font: inherit;
 }
 
 .app-shell {
+  display: grid;
+  grid-template-columns: var(--pv-sidebar-width) 1fr;
+  min-height: 100vh;
+}
+
+/* Barra lateral */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 24px 16px;
+  background: linear-gradient(180deg, var(--pv-surface), var(--pv-bg));
+  border-right: 1px solid var(--pv-border);
+}
+
+.sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px;
+}
+
+.sidebar__brand strong {
+  display: block;
+  font-size: 1.125rem;
+  letter-spacing: 0.01em;
+}
+
+.sidebar__brand span {
+  color: var(--pv-text-muted);
+  font-size: 0.8125rem;
+}
+
+.sidebar__logo {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--pv-accent);
+  color: var(--pv-accent-contrast);
+  font-size: 1.25rem;
+}
+
+.sidebar__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pv-text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.sidebar__item:hover {
+  background: var(--pv-surface-raised);
+  color: var(--pv-text);
+}
+
+.sidebar__item--active {
+  background: var(--pv-surface-raised);
+  border-color: var(--pv-border);
+  color: var(--pv-text);
+  box-shadow: inset 3px 0 0 var(--pv-accent);
+}
+
+.sidebar__icon {
+  width: 20px;
+  text-align: center;
+  color: var(--pv-accent);
+}
+
+.sidebar__footer {
+  margin: auto 8px 0;
+  color: var(--pv-text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* Área de conteúdo */
+.content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 32px;
+}
+
+.content__header h1 {
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+.content__header p {
+  margin: 6px 0 0;
+  color: var(--pv-text-muted);
+}
+
+.content__body {
+  flex: 1;
+  margin-top: 28px;
+}
+
+.empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 100vh;
+  gap: 8px;
+  min-height: 320px;
+  padding: 40px 24px;
+  border: 1px dashed var(--pv-border);
+  border-radius: var(--pv-radius);
+  background: var(--pv-surface);
   text-align: center;
+}
+
+.empty-state__icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--pv-surface-raised);
+  color: var(--pv-accent);
+  font-size: 1.5rem;
+}
+
+.empty-state h2 {
+  margin: 8px 0 0;
+  font-size: 1.125rem;
+}
+
+.empty-state p {
+  margin: 0;
+  max-width: 420px;
+  color: var(--pv-text-muted);
+  line-height: 1.55;
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    grid-template-columns: 72px 1fr;
+  }
+
+  .sidebar {
+    padding: 20px 10px;
+  }
+
+  .sidebar__brand div,
+  .sidebar__item span:last-child,
+  .sidebar__footer {
+    display: none;
+  }
+
+  .sidebar__item {
+    justify-content: center;
+  }
+
+  .content {
+    padding: 24px 18px;
+  }
 }
