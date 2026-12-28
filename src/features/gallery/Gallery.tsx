@@ -7,7 +7,13 @@ import {
   Skeleton,
   useToast,
 } from "../../components";
-import { importFiles, listMedia, pickFiles } from "../../services/catalog";
+import {
+  importFiles,
+  indexDirectory,
+  listMedia,
+  pickDirectory,
+  pickFiles,
+} from "../../services/catalog";
 import type { ImportSummary } from "../../types/media";
 import type { Media } from "../../types/media";
 import MediaCard from "./MediaCard";
@@ -53,34 +59,56 @@ export default function Gallery({
     }
   }, [applyMedia]);
 
-  const handleImport = useCallback(async () => {
-    try {
-      const paths = await pickFiles();
-      if (!paths || paths.length === 0) return;
-      setImporting(true);
-      const summary = await importFiles(paths);
-      await load();
-      if (summary.errors.length > 0) {
-        setImportResult(summary);
-      } else {
+  const runImport = useCallback(
+    async (action: () => Promise<ImportSummary | null>) => {
+      try {
+        setImporting(true);
+        const summary = await action();
+        if (!summary) return;
+        await load();
+        if (summary.errors.length > 0) {
+          setImportResult(summary);
+        } else {
+          toast(
+            "success",
+            summary.imported > 0
+              ? `${summary.imported} arquivo(s) catalogado(s).`
+              : "Nenhum arquivo novo: tudo já estava catalogado.",
+          );
+        }
+      } catch (error) {
         toast(
-          "success",
-          summary.imported > 0
-            ? `${summary.imported} arquivo(s) importado(s).`
-            : "Nenhum arquivo novo: tudo já estava catalogado.",
+          "error",
+          error instanceof Error
+            ? `Falha na importação: ${error.message}`
+            : "Falha na importação.",
         );
+      } finally {
+        setImporting(false);
       }
-    } catch (error) {
-      toast(
-        "error",
-        error instanceof Error
-          ? `Falha na importação: ${error.message}`
-          : "Falha na importação.",
-      );
-    } finally {
-      setImporting(false);
-    }
-  }, [load, toast]);
+    },
+    [load, toast],
+  );
+
+  const handleImport = useCallback(
+    () =>
+      runImport(async () => {
+        const paths = await pickFiles();
+        if (!paths || paths.length === 0) return null;
+        return importFiles(paths);
+      }),
+    [runImport],
+  );
+
+  const handleIndex = useCallback(
+    () =>
+      runImport(async () => {
+        const directory = await pickDirectory();
+        if (!directory) return null;
+        return indexDirectory(directory);
+      }),
+    [runImport],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -219,6 +247,13 @@ export default function Gallery({
         <div className="gallery__actions">
           <Button loading={importing} onClick={() => void handleImport()}>
             Importar arquivos
+          </Button>
+          <Button
+            variant="secondary"
+            loading={importing}
+            onClick={() => void handleIndex()}
+          >
+            Indexar pasta
           </Button>
           <Button
             variant="ghost"

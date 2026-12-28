@@ -45,7 +45,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_media,
-            commands::import_files
+            commands::import_files,
+            commands::index_directory
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

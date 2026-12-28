@@ -104,3 +104,9 @@ impl From<crate::domain::ImportSummary> for ImportSummaryDto {
 pub fn import_files(database: State<'_, Arc<Database>>, paths: Vec<String>) -> ImportSummaryDto {
     crate::infrastructure::files::import_paths(&database, &paths).into()
 }
+
+/// Indexa um diretório autorizado (PV-015), recursivamente.
+#[tauri::command]
+pub fn index_directory(database: State<'_, Arc<Database>>, path: String) -> ImportSummaryDto {
+    crate::infrastructure::files::index_directory(&database, std::path::Path::new(&path)).into()
+}

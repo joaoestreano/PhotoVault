@@ -32,3 +32,17 @@ export async function pickFiles(): Promise<string[] | null> {
 export function importFiles(paths: string[]): Promise<ImportSummary> {
   return invoke<ImportSummary>("import_files", { paths });
 }
+
+/** Abre o seletor nativo de pasta (PV-015). `null` = cancelado. */
+export async function pickDirectory(): Promise<string | null> {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: "Indexar pasta",
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export function indexDirectory(path: string): Promise<ImportSummary> {
+  return invoke<ImportSummary>("index_directory", { path });
+}

@@ -1,4 +1,5 @@
-//! Acesso ao sistema de arquivos para importação (PV-014).
+//! Acesso ao sistema de arquivos: importação (PV-014) e indexação
+//! de diretórios (PV-015).
 //!
 //! Importar é catalogar: o arquivo original nunca é movido, renomeado
 //! ou alterado. Cada arquivo é validado (existência, ser arquivo,
@@ -88,6 +89,92 @@ pub fn absolute_path(path: &Path) -> PathBuf {
     }
 }
 
+/// Resultado de uma varredura de diretório (PV-015).
+#[derive(Debug, Default)]
+pub struct ScanResult {
+    /// Arquivos suportados encontrados, em ordem estável.
+    pub files: Vec<PathBuf>,
+    /// Diretórios/arquivos inacessíveis durante a varredura.
+    pub errors: Vec<ImportError>,
+}
+
+/// Percorre recursivamente um diretório autorizado, coletando os
+/// arquivos suportados. Diretórios inacessíveis viram erro no
+/// resultado e a varredura continua nos demais. Links simbólicos de
+/// diretório não são seguidos (evita ciclos).
+pub fn scan_directory(root: &Path) -> ScanResult {
+    let mut result = ScanResult::default();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) => {
+                result.errors.push(ImportError {
+                    path: dir.to_string_lossy().to_string(),
+                    message: format!("diretório inacessível: {error}"),
+                });
+                continue;
+            }
+        };
+        let mut subdirs = Vec::new();
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    result.errors.push(ImportError {
+                        path: dir.to_string_lossy().to_string(),
+                        message: format!("entrada inacessível: {error}"),
+                    });
+                    continue;
+                }
+            };
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(file_type) if file_type.is_dir() => subdirs.push(path),
+                Ok(file_type) if file_type.is_file() => {
+                    if media_type_for_path(&path).is_some() {
+                        result.files.push(path);
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => result.errors.push(ImportError {
+                    path: path.to_string_lossy().to_string(),
+                    message: format!("arquivo inacessível: {error}"),
+                }),
+            }
+        }
+        subdirs.sort();
+        stack.extend(subdirs.into_iter().rev());
+    }
+    result.files.sort();
+    result
+}
+
+/// Indexa um diretório autorizado (PV-015): varre recursivamente,
+/// registra os metadados básicos (caminho, nome, tipo, tamanho,
+/// instante) e evita duplicados pelo caminho já catalogado.
+pub fn index_directory(database: &Database, root: &Path) -> ImportSummary {
+    if !root.is_dir() {
+        return ImportSummary {
+            imported: 0,
+            already_cataloged: 0,
+            errors: vec![ImportError {
+                path: root.to_string_lossy().to_string(),
+                message: "diretório não encontrado ou inacessível".to_string(),
+            }],
+        };
+    }
+    let scan = scan_directory(root);
+    let paths: Vec<String> = scan
+        .files
+        .iter()
+        .map(|path| path.to_string_lossy().to_string())
+        .collect();
+    let mut summary = import_paths(database, &paths);
+    summary.errors.extend(scan.errors);
+    summary
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +219,31 @@ mod tests {
         assert_eq!(media.len(), 1);
         assert_eq!(media[0].file_name, "foto.jpg");
         assert_eq!(media[0].file_size, 9);
+    }
+
+    #[test]
+    fn index_directory_recurses_and_dedupes() {
+        let root =
+            std::env::temp_dir().join(format!("photovault-pv015-test-{}", std::process::id()));
+        let nested = root.join("viagem").join("dia1");
+        std::fs::create_dir_all(&nested).expect("criar pastas");
+        std::fs::write(root.join("a.jpg"), b"a").expect("a.jpg");
+        std::fs::write(nested.join("b.mp4"), b"bb").expect("b.mp4");
+        std::fs::write(nested.join("leiame.txt"), b"txt").expect("txt");
+
+        let database = Database::open_in_memory().expect("banco");
+        let summary = index_directory(&database, &root);
+        assert_eq!(summary.imported, 2);
+        assert_eq!(summary.errors.len(), 0);
+
+        let again = index_directory(&database, &root);
+        assert_eq!(again.imported, 0);
+        assert_eq!(again.already_cataloged, 2);
+
+        let missing = index_directory(&database, &root.join("nao-existe"));
+        assert_eq!(missing.imported, 0);
+        assert_eq!(missing.errors.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
