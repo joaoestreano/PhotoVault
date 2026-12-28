@@ -70,3 +70,7 @@ import type { DuplicatesResult } from "../types/media";
 export function findDuplicates(): Promise<DuplicatesResult> {
   return invoke<DuplicatesResult>("find_duplicates");
 }
+
+export function refreshMetadata(): Promise<ImportSummary> {
+  return invoke<ImportSummary>("refresh_metadata");
+}

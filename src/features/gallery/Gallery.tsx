@@ -14,6 +14,7 @@ import {
   listMedia,
   pickDirectory,
   pickFiles,
+  refreshMetadata,
 } from "../../services/catalog";
 import type { ImportSummary } from "../../types/media";
 import type { Media } from "../../types/media";
@@ -267,6 +268,23 @@ export default function Gallery({
             onClick={() => void handleIndex()}
           >
             Indexar pasta
+          </Button>
+          <Button
+            variant="ghost"
+            loading={importing}
+            onClick={() =>
+              void runImport(async () => {
+                const summary = await refreshMetadata();
+                await load();
+                toast(
+                  "success",
+                  `Metadados atualizados em ${summary.imported} arquivo(s).`,
+                );
+                return null;
+              })
+            }
+          >
+            Atualizar metadados
           </Button>
           <Button
             variant="ghost"

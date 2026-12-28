@@ -53,7 +53,8 @@ pub fn run() {
             commands::add_watched_directory,
             commands::remove_watched_directory,
             commands::sync_watched_directories,
-            commands::find_duplicates
+            commands::find_duplicates,
+            commands::refresh_metadata
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

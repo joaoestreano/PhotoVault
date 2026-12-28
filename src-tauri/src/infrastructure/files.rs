@@ -59,19 +59,23 @@ pub fn import_one(repository: &SqliteMediaRepository<'_>, path: &Path) -> Result
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_else(|| path_string.clone());
+    // Metadados EXIF/dimensões (PV-018); sem EXIF, campos vazios.
+    let image = super::exif::read_image_metadata(&absolute);
     repository
         .insert(&NewMedia {
             path: path_string,
             file_name,
             media_type,
             file_size: metadata.len() as i64,
-            width: None,
-            height: None,
+            width: image.width,
+            height: image.height,
             duration_ms: None,
-            taken_at: None,
+            taken_at: image.taken_at,
             imported_at: now_iso(),
             hash: None,
             thumbnail_path: None,
+            camera_make: image.camera_make,
+            camera_model: image.camera_model,
         })
         .map_err(|error| error.to_string())?;
     Ok(true)
@@ -429,4 +433,39 @@ mod duplicates_tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Relê metadados EXIF/dimensões de todo o catálogo presente e
+/// persiste (PV-018). `imported` conta registros atualizados.
+pub fn refresh_metadata(database: &Database) -> ImportSummary {
+    let repository = SqliteMediaRepository::new(database);
+    let mut summary = ImportSummary::default();
+    for media in repository.list().unwrap_or_default() {
+        if media.missing_at.is_some() {
+            continue;
+        }
+        if !Path::new(&media.path).is_file() {
+            summary.errors.push(ImportError {
+                path: media.path.clone(),
+                message: "arquivo não encontrado ou inacessível".to_string(),
+            });
+            continue;
+        }
+        let image = super::exif::read_image_metadata(Path::new(&media.path));
+        match repository.update_metadata(
+            media.id,
+            image.width,
+            image.height,
+            image.taken_at.as_deref(),
+            image.camera_make.as_deref(),
+            image.camera_model.as_deref(),
+        ) {
+            Ok(()) => summary.imported += 1,
+            Err(error) => summary.errors.push(ImportError {
+                path: media.path.clone(),
+                message: error.to_string(),
+            }),
+        }
+    }
+    summary
 }

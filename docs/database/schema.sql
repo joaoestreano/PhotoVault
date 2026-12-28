@@ -79,3 +79,7 @@ CREATE TABLE watched_directory (
     created_at      TEXT NOT NULL,
     last_scanned_at TEXT
 );
+
+-- PV-018: câmera dos metadados EXIF (migration 0003).
+ALTER TABLE media ADD COLUMN camera_make TEXT;
+ALTER TABLE media ADD COLUMN camera_model TEXT;

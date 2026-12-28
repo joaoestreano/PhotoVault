@@ -20,6 +20,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
         2,
         include_str!("../../migrations/0002_watched_directory.sql"),
     ),
+    (3, include_str!("../../migrations/0003_camera_metadata.sql")),
 ];
 
 /// Banco local do PhotoVault: uma conexão SQLite protegida por mutex,
@@ -130,7 +131,7 @@ mod tests {
     #[test]
     fn migrations_create_all_tables_and_are_idempotent() {
         let database = Database::open_in_memory().expect("abrir banco em memória");
-        assert_eq!(database.schema_version().expect("versão"), 2);
+        assert_eq!(database.schema_version().expect("versão"), 3);
 
         let connection = database.lock().expect("lock");
         let tables: i64 = connection

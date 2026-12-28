@@ -1,0 +1,50 @@
+/* Duplicados (PV-017). */
+.duplicates__summary {
+  color: var(--pv-text-muted);
+}
+
+.duplicates__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.duplicate-group {
+  padding: 16px;
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius);
+  background: var(--pv-surface);
+}
+
+.duplicate-group header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.duplicate-group code {
+  color: var(--pv-accent);
+  font-size: 0.8125rem;
+}
+
+.duplicate-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.duplicate-group li {
+  display: flex;
+  flex-direction: column;
+}
+
+.duplicate-group small {
+  color: var(--pv-text-muted);
+  overflow-wrap: anywhere;
+}

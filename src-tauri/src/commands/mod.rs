@@ -33,6 +33,8 @@ pub struct MediaDto {
     pub imported_at: String,
     pub hash: Option<String>,
     pub missing_at: Option<String>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
 }
 
 impl From<Media> for MediaDto {
@@ -53,6 +55,8 @@ impl From<Media> for MediaDto {
             imported_at: media.imported_at,
             hash: media.hash,
             missing_at: media.missing_at,
+            camera_make: media.camera_make,
+            camera_model: media.camera_model,
         }
     }
 }
@@ -229,4 +233,10 @@ pub fn find_duplicates(database: State<'_, Arc<Database>>) -> DuplicatesDto {
             })
             .collect(),
     }
+}
+
+/// Relê metadados EXIF de todo o catálogo (PV-018).
+#[tauri::command]
+pub fn refresh_metadata(database: State<'_, Arc<Database>>) -> ImportSummaryDto {
+    crate::infrastructure::files::refresh_metadata(&database).into()
 }

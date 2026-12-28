@@ -12,6 +12,7 @@
 //! [`repositories`] implementa os repositórios do domínio.
 
 pub mod database;
+pub mod exif;
 pub mod files;
 pub mod hash;
 pub mod repositories;

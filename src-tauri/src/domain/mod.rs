@@ -66,6 +66,9 @@ pub struct Media {
     pub imported_at: String,
     pub hash: Option<String>,
     pub thumbnail_path: Option<String>,
+    /// Fabricante/modelo da câmera do EXIF (PV-018), quando houver.
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
     /// Preenchido quando o arquivo some do disco; o registro é preservado.
     pub missing_at: Option<String>,
 }
@@ -84,6 +87,8 @@ pub struct NewMedia {
     pub imported_at: String,
     pub hash: Option<String>,
     pub thumbnail_path: Option<String>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
 }
 
 /// Agrupamento manual montado pelo usuário.
@@ -125,6 +130,16 @@ pub trait MediaRepository {
     fn mark_missing(&self, id: i64, missing_at: &str) -> PersistenceResult<()>;
     /// Persiste o SHA-256 do conteúdo (PV-017).
     fn update_hash(&self, id: i64, hash: &str) -> PersistenceResult<()>;
+    /// Persiste metadados EXIF/dimensões (PV-018).
+    fn update_metadata(
+        &self,
+        id: i64,
+        width: Option<i64>,
+        height: Option<i64>,
+        taken_at: Option<&str>,
+        camera_make: Option<&str>,
+        camera_model: Option<&str>,
+    ) -> PersistenceResult<()>;
     /// Limpa a marca de ausente quando o arquivo volta.
     fn clear_missing(&self, id: i64) -> PersistenceResult<()>;
     fn delete(&self, id: i64) -> PersistenceResult<()>;
@@ -237,6 +252,8 @@ mod duplicate_tests {
             imported_at: "2026-12-28T00:00:00Z".to_string(),
             hash: hash.map(str::to_string),
             thumbnail_path: None,
+            camera_make: None,
+            camera_model: None,
             missing_at: None,
         }
     }
