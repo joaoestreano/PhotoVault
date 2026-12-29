@@ -11,6 +11,7 @@
 //! (foreign_keys, WAL), das migrations versionadas e da inicialização;
 //! [`repositories`] implementa os repositórios do domínio.
 
+pub mod access;
 pub mod database;
 pub mod exif;
 pub mod files;

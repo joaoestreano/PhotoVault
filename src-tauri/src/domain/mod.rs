@@ -209,7 +209,6 @@ pub trait FavoriteRepository {
     fn remove(&self, media_id: i64) -> PersistenceResult<()>;
     fn is_favorite(&self, media_id: i64) -> PersistenceResult<bool>;
     fn list(&self) -> PersistenceResult<Vec<Media>>;
-    fn search(&self, filter: &MediaFilter) -> PersistenceResult<Vec<Media>>;
 }
 
 pub trait CollectionRepository {

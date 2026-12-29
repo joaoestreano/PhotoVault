@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::application::catalog::{media_type_for_path, now_iso};
 use crate::domain::{ImportError, ImportSummary, MediaRepository, NewMedia};
 
+use super::access;
 use super::database::Database;
 use super::repositories::SqliteMediaRepository;
 
@@ -18,6 +19,16 @@ use super::repositories::SqliteMediaRepository;
 pub fn import_paths(database: &Database, paths: &[String]) -> ImportSummary {
     let repository = SqliteMediaRepository::new(database);
     let mut summary = ImportSummary::default();
+    if paths.len() > access::MAX_IMPORT_PATHS {
+        summary.errors.push(ImportError {
+            path: String::new(),
+            message: format!(
+                "importação limitada a {} arquivos por vez",
+                access::MAX_IMPORT_PATHS
+            ),
+        });
+        return summary;
+    }
     for raw_path in paths {
         match import_one(&repository, Path::new(raw_path)) {
             Ok(true) => summary.imported += 1,
@@ -33,13 +44,14 @@ pub fn import_paths(database: &Database, paths: &[String]) -> ImportSummary {
 
 /// `Ok(true)` importou, `Ok(false)` já estava catalogado.
 pub fn import_one(repository: &SqliteMediaRepository<'_>, path: &Path) -> Result<bool, String> {
-    let metadata =
-        std::fs::metadata(path).map_err(|_| "arquivo não encontrado ou inacessível".to_string())?;
-    if !metadata.is_file() {
-        return Err("o caminho não é um arquivo".to_string());
-    }
+    // PV-026: canonicaliza (resolve `..` e links) e confirma arquivo
+    // regular antes de catalogar; a extensão é conferida no caminho
+    // real, não só no nome apresentado.
+    let canonical = access::canonical_file(path)?;
+    let metadata = std::fs::metadata(&canonical)
+        .map_err(|_| "arquivo não encontrado ou inacessível".to_string())?;
     let media_type =
-        media_type_for_path(path).ok_or_else(|| "extensão não suportada".to_string())?;
+        media_type_for_path(&canonical).ok_or_else(|| "extensão não suportada".to_string())?;
     let absolute = absolute_path(path);
     let path_string = absolute.to_string_lossy().to_string();
 
@@ -108,7 +120,17 @@ pub struct ScanResult {
 /// diretório não são seguidos (evita ciclos).
 pub fn scan_directory(root: &Path) -> ScanResult {
     let mut result = ScanResult::default();
-    let mut stack = vec![root.to_path_buf()];
+    let root = match access::canonical_directory(root) {
+        Ok(root) => root,
+        Err(message) => {
+            result.errors.push(ImportError {
+                path: root.to_string_lossy().to_string(),
+                message,
+            });
+            return result;
+        }
+    };
+    let mut stack = vec![root.clone()];
     while let Some(dir) = stack.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -134,9 +156,16 @@ pub fn scan_directory(root: &Path) -> ScanResult {
             };
             let path = entry.path();
             match entry.file_type() {
-                Ok(file_type) if file_type.is_dir() => subdirs.push(path),
+                Ok(file_type) if file_type.is_dir() => {
+                    // PV-026: subdiretório só entra se continuar dentro
+                    // da raiz autorizada (links não são seguidos: o
+                    // file_type de link não é dir nem file aqui).
+                    if access::is_within(&path, &root) {
+                        subdirs.push(path);
+                    }
+                }
                 Ok(file_type) if file_type.is_file() => {
-                    if media_type_for_path(&path).is_some() {
+                    if media_type_for_path(&path).is_some() && access::is_within(&path, &root) {
                         result.files.push(path);
                     }
                 }
@@ -158,11 +187,11 @@ pub fn scan_directory(root: &Path) -> ScanResult {
 /// registra os metadados básicos (caminho, nome, tipo, tamanho,
 /// instante) e evita duplicados pelo caminho já catalogado.
 pub fn index_directory(database: &Database, root: &Path) -> ImportSummary {
-    if !root.is_dir() {
+    if let Err(message) = access::canonical_directory(root) {
         return ImportSummary {
             errors: vec![ImportError {
                 path: root.to_string_lossy().to_string(),
-                message: "diretório não encontrado ou inacessível".to_string(),
+                message,
             }],
             ..ImportSummary::default()
         };
@@ -189,7 +218,7 @@ pub fn sync_watched_directory(
     directory: &crate::domain::WatchedDirectory,
 ) -> ImportSummary {
     let root = Path::new(&directory.path);
-    if !root.is_dir() {
+    if access::canonical_directory(root).is_err() {
         return ImportSummary {
             errors: vec![ImportError {
                 path: directory.path.clone(),

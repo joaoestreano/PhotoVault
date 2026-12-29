@@ -164,13 +164,17 @@ pub fn add_watched_directory(
     path: String,
 ) -> Result<ImportSummaryDto, String> {
     use crate::domain::WatchedDirectoryRepository;
-    if !std::path::Path::new(&path).is_dir() {
-        return Err("diretório não encontrado ou inacessível".to_string());
-    }
+    // PV-026: só diretório real, canonicalizado e fora da raiz do disco
+    // pode virar escopo monitorado.
+    let canonical =
+        crate::infrastructure::access::canonical_directory(std::path::Path::new(&path))?;
     let repository =
         crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database);
     let directory = repository
-        .add(&path, &crate::application::catalog::now_iso())
+        .add(
+            &canonical.to_string_lossy(),
+            &crate::application::catalog::now_iso(),
+        )
         .map_err(|error| error.to_string())?;
     Ok(crate::infrastructure::files::sync_watched_directory(&database, &directory).into())
 }
@@ -276,9 +280,14 @@ pub async fn get_thumbnail(
     .await
     .map_err(|_| "falha ao gerar a miniatura".to_string())??;
     if let Some(path) = &thumbnail {
-        // Escopo do asset protocol: só este arquivo de cache (PV-019;
-        // revisão completa de acesso é a PV-026).
-        let _ = app.asset_protocol_scope().allow_file(path);
+        // PV-026: só libera no asset protocol se o arquivo estiver
+        // comprovadamente dentro do cache de miniaturas do app.
+        let cache_dir = paths.thumbnails_dir();
+        if crate::infrastructure::access::is_within(path, &cache_dir) {
+            let _ = app.asset_protocol_scope().allow_file(path);
+        } else {
+            return Err("miniatura fora do cache autorizado".to_string());
+        }
     }
     Ok(thumbnail.map(|path| path.to_string_lossy().to_string()))
 }
@@ -689,11 +698,19 @@ pub fn authorize_media(
         .get_by_id(media_id)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "mídia não encontrada no catálogo".to_string())?;
-    if media.missing_at.is_some() || !std::path::Path::new(&media.path).is_file() {
+    if media.missing_at.is_some() {
         return Err("arquivo não encontrado ou inacessível".to_string());
     }
+    // PV-026: canonicaliza o caminho catalogado e reconfere a extensão
+    // suportada antes de liberar exatamente esse arquivo no asset
+    // protocol. Nenhum diretório de mídia é liberado.
+    let canonical =
+        crate::infrastructure::access::canonical_file(std::path::Path::new(&media.path))?;
+    if crate::application::catalog::media_type_for_path(&canonical).is_none() {
+        return Err("formato não suportado".to_string());
+    }
     app.asset_protocol_scope()
-        .allow_file(&media.path)
+        .allow_file(&canonical)
         .map_err(|_| "não foi possível autorizar a leitura do arquivo".to_string())?;
-    Ok(media.path)
+    Ok(canonical.to_string_lossy().to_string())
 }
