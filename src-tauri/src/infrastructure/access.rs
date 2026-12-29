@@ -147,14 +147,16 @@ mod tests {
 
     #[test]
     fn ensure_within_blocks_parent_traversal() {
-        let root = Path::new("/dados/fotos");
+        // Raiz absoluta de verdade também no Windows (com unidade).
+        let base = std::env::temp_dir().join("photovault-pv026-lexical");
+        let root = base.join("fotos");
         assert_eq!(
-            ensure_within(Path::new("/dados/fotos/viagem/a.jpg"), root).expect("dentro"),
-            PathBuf::from("/dados/fotos/viagem/a.jpg")
+            ensure_within(&root.join("viagem").join("a.jpg"), &root).expect("dentro"),
+            root.join("viagem").join("a.jpg")
         );
-        assert!(ensure_within(Path::new("/dados/fotos/../segredo.txt"), root).is_err());
-        assert!(ensure_within(Path::new("/dados/fotos-mal/a.jpg"), root).is_err());
-        assert!(ensure_within(Path::new("relativo/a.jpg"), root).is_err());
+        assert!(ensure_within(&root.join("..").join("segredo.txt"), &root).is_err());
+        assert!(ensure_within(&base.join("fotos-mal").join("a.jpg"), &root).is_err());
+        assert!(ensure_within(Path::new("relativo/a.jpg"), &root).is_err());
     }
 
     #[cfg(unix)]
