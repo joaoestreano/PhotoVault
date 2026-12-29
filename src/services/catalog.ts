@@ -176,3 +176,10 @@ import type { MediaFilter } from "../types/media";
 export function searchMedia(filter: MediaFilter): Promise<Media[]> {
   return invoke<Media[]>("search_media", { filter });
 }
+
+/** URL do asset protocol para uma mídia catalogada (PV-024).
+ * O backend só autoriza arquivos que estão no catálogo. */
+export async function getMediaSrc(mediaId: number): Promise<string> {
+  const path = await invoke<string>("authorize_media", { mediaId });
+  return convertFileSrc(path);
+}

@@ -675,3 +675,25 @@ pub fn search_media(
         .map(MediaDto::from)
         .collect())
 }
+
+/// Autoriza a leitura de uma mídia catalogada pelo asset protocol e
+/// devolve o caminho (PV-024/PV-025). Só mídias do catálogo podem ser
+/// liberadas; caminho arbitrário do frontend nunca é aceito.
+#[tauri::command]
+pub fn authorize_media(
+    app: AppHandle,
+    database: State<'_, Arc<Database>>,
+    media_id: i64,
+) -> Result<String, String> {
+    let media = SqliteMediaRepository::new(&database)
+        .get_by_id(media_id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "mídia não encontrada no catálogo".to_string())?;
+    if media.missing_at.is_some() || !std::path::Path::new(&media.path).is_file() {
+        return Err("arquivo não encontrado ou inacessível".to_string());
+    }
+    app.asset_protocol_scope()
+        .allow_file(&media.path)
+        .map_err(|_| "não foi possível autorizar a leitura do arquivo".to_string())?;
+    Ok(media.path)
+}

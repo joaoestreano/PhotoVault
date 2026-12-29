@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type ReactNode } from "react";
 import type { Media } from "../../types/media";
 import MediaCard from "./MediaCard";
 import MediaDetail from "./MediaDetail";
+import MediaViewer from "../viewer/MediaViewer";
 
 /** Grade de mídias com seleção (clique/Ctrl/Shift) e detalhes.
  * A barra de ações de cada tela entra por `toolbar`. */
@@ -18,6 +19,17 @@ export default function MediaGrid({
 }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [detail, setDetail] = useState<Media | null>(null);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const photos = media.filter(
+    (item) => item.mediaType === "photo" && item.missingAt === null,
+  );
+  const openMedia = (item: Media) => {
+    if (item.mediaType === "photo" && item.missingAt === null) {
+      setViewerIndex(photos.findIndex((photo) => photo.id === item.id));
+    } else {
+      setDetail(item);
+    }
+  };
   const lastClicked = useRef<number | null>(null);
 
   const handleSelect = useCallback(
@@ -74,11 +86,19 @@ export default function MediaGrid({
             media={item}
             selected={selected.has(item.id)}
             onSelect={handleSelect}
-            onOpen={setDetail}
+            onOpen={openMedia}
             onFavoriteChange={onFavoriteChange}
           />
         ))}
       </div>
+      {viewerIndex !== null && viewerIndex >= 0 ? (
+        <MediaViewer
+          items={photos}
+          startIndex={viewerIndex}
+          onClose={() => setViewerIndex(null)}
+          onDetail={(item) => setDetail(item)}
+        />
+      ) : null}
       {detail ? (
         <MediaDetail
           media={detail}
