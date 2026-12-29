@@ -25,3 +25,9 @@ O teste de travessia de caminho usava `/dados/fotos` como raiz
 absoluta, o que só é absoluto no Unix; no Windows falta a unidade e o
 teste falhava. O teste agora monta a raiz a partir do diretório
 temporário do sistema.
+
+## Terceira causa encontrada
+
+Ao remover o plugin opener na PV-026, a dependência
+`tauri-plugin-opener` ficou sem uso e o Clippy do CI (`-D warnings`)
+passou a falhar. Dependência removida do `Cargo.toml`.
