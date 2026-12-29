@@ -146,12 +146,28 @@ pub struct MediaFilter {
     pub missing_only: bool,
 }
 
+/// Página de resultados de busca (PV-028): a galeria carrega em lotes
+/// em vez de materializar o catálogo inteiro na interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaPage {
+    pub items: Vec<Media>,
+    pub total: i64,
+    pub limit: i64,
+    pub offset: i64,
+}
+
 pub trait MediaRepository {
     fn insert(&self, media: &NewMedia) -> PersistenceResult<Media>;
     fn get_by_id(&self, id: i64) -> PersistenceResult<Option<Media>>;
     fn get_by_path(&self, path: &str) -> PersistenceResult<Option<Media>>;
     fn list(&self) -> PersistenceResult<Vec<Media>>;
     fn search(&self, filter: &MediaFilter) -> PersistenceResult<Vec<Media>>;
+    fn search_page(
+        &self,
+        filter: &MediaFilter,
+        limit: i64,
+        offset: i64,
+    ) -> PersistenceResult<MediaPage>;
     /// Marca o arquivo como ausente sem apagar o registro.
     fn mark_missing(&self, id: i64, missing_at: &str) -> PersistenceResult<()>;
     /// Persiste o SHA-256 do conteúdo (PV-017).

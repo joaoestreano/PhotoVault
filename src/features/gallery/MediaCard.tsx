@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { getThumbnail, setFavorite } from "../../services/catalog";
 import type { Media } from "../../types/media";
 import { formatFileSize } from "./format";
@@ -11,7 +11,7 @@ interface MediaCardProps {
   onFavoriteChange?: (media: Media, favorite: boolean) => void;
 }
 
-export default function MediaCard({
+function MediaCard({
   media,
   selected,
   onSelect,
@@ -101,3 +101,5 @@ export default function MediaCard({
     </article>
   );
 }
+
+export default memo(MediaCard);

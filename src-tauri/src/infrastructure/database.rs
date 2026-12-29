@@ -21,6 +21,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
         include_str!("../../migrations/0002_watched_directory.sql"),
     ),
     (3, include_str!("../../migrations/0003_camera_metadata.sql")),
+    (
+        4,
+        include_str!("../../migrations/0004_performance_indexes.sql"),
+    ),
 ];
 
 /// Banco local do PhotoVault: uma conexão SQLite protegida por mutex,
@@ -77,7 +81,10 @@ fn configure(connection: &Connection) -> PersistenceResult<()> {
             "PRAGMA foreign_keys = ON;
              PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
-             PRAGMA busy_timeout = 5000;",
+             PRAGMA busy_timeout = 5000;
+             PRAGMA cache_size = -16000;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA mmap_size = 67108864;",
         )
         .map_err(infrastructure_error)
 }
@@ -131,7 +138,7 @@ mod tests {
     #[test]
     fn migrations_create_all_tables_and_are_idempotent() {
         let database = Database::open_in_memory().expect("abrir banco em memória");
-        assert_eq!(database.schema_version().expect("versão"), 3);
+        assert_eq!(database.schema_version().expect("versão"), 4);
 
         let connection = database.lock().expect("lock");
         let tables: i64 = connection

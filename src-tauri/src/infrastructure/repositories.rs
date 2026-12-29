@@ -5,8 +5,8 @@ use rusqlite::{Row, params};
 
 use crate::domain::{
     Album, AlbumRepository, Collection, CollectionRepository, FavoriteRepository, Media,
-    MediaFilter, MediaRepository, MediaType, NewMedia, PersistenceError, PersistenceResult,
-    SettingsRepository, Tag, TagRepository,
+    MediaFilter, MediaPage, MediaRepository, MediaType, NewMedia, PersistenceError,
+    PersistenceResult, SettingsRepository, Tag, TagRepository,
 };
 
 use super::database::{Database, infrastructure_error};
@@ -70,6 +70,84 @@ impl<'a> SqliteMediaRepository<'a> {
     }
 }
 
+fn search_where(filter: &MediaFilter) -> (String, Vec<rusqlite::types::Value>) {
+    let mut clauses: Vec<String> = Vec::new();
+    let mut values: Vec<rusqlite::types::Value> = Vec::new();
+    let like = |text: &str| {
+        format!(
+            "%{}%",
+            text.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
+    };
+    if let Some(query) = filter
+        .query
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+    {
+        clauses.push(
+            "(media.file_name LIKE ? ESCAPE '\\' COLLATE NOCASE \
+              OR media.path LIKE ? ESCAPE '\\' COLLATE NOCASE)"
+                .to_string(),
+        );
+        values.push(like(query).into());
+        values.push(like(query).into());
+    }
+    if let Some(media_type) = filter.media_type {
+        clauses.push("media.media_type = ?".to_string());
+        values.push(media_type.as_str().to_string().into());
+    }
+    if let Some(date_from) = &filter.date_from {
+        clauses.push("substr(COALESCE(media.taken_at, media.imported_at), 1, 10) >= ?".into());
+        values.push(date_from.clone().into());
+    }
+    if let Some(date_to) = &filter.date_to {
+        clauses.push("substr(COALESCE(media.taken_at, media.imported_at), 1, 10) <= ?".into());
+        values.push(date_to.clone().into());
+    }
+    if let Some(tag) = filter
+        .tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
+        clauses.push(
+            "EXISTS(SELECT 1 FROM media_tag JOIN tag ON tag.id = media_tag.tag_id \
+             WHERE media_tag.media_id = media.id AND tag.name = ? COLLATE NOCASE)"
+                .to_string(),
+        );
+        values.push(tag.to_lowercase().into());
+    }
+    if let Some(camera) = filter
+        .camera
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
+        clauses.push(
+            "(media.camera_make LIKE ? ESCAPE '\\' COLLATE NOCASE \
+              OR media.camera_model LIKE ? ESCAPE '\\' COLLATE NOCASE)"
+                .to_string(),
+        );
+        values.push(like(camera).into());
+        values.push(like(camera).into());
+    }
+    if filter.favorites_only {
+        clauses.push("EXISTS(SELECT 1 FROM favorite WHERE favorite.media_id = media.id)".into());
+    }
+    if filter.missing_only {
+        clauses.push("media.missing_at IS NOT NULL".into());
+    }
+    let where_clause = if clauses.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", clauses.join(" AND "))
+    };
+    (where_clause, values)
+}
+
 impl MediaRepository for SqliteMediaRepository<'_> {
     fn insert(&self, media: &NewMedia) -> PersistenceResult<Media> {
         let connection = self.database.lock()?;
@@ -97,8 +175,25 @@ impl MediaRepository for SqliteMediaRepository<'_> {
             )
             .map_err(infrastructure_error)?;
         let id = connection.last_insert_rowid();
-        drop(connection);
-        self.get_by_id(id)?.ok_or(PersistenceError::NotFound)
+        Ok(Media {
+            id,
+            path: media.path.clone(),
+            file_name: media.file_name.clone(),
+            media_type: media.media_type,
+            file_size: media.file_size,
+            width: media.width,
+            height: media.height,
+            duration_ms: media.duration_ms,
+            taken_at: media.taken_at.clone(),
+            imported_at: media.imported_at.clone(),
+            hash: media.hash.clone(),
+            thumbnail_path: media.thumbnail_path.clone(),
+            missing_at: None,
+            camera_make: media.camera_make.clone(),
+            camera_model: media.camera_model.clone(),
+            tags: Vec::new(),
+            is_favorite: false,
+        })
     }
 
     fn get_by_id(&self, id: i64) -> PersistenceResult<Option<Media>> {
@@ -148,84 +243,10 @@ impl MediaRepository for SqliteMediaRepository<'_> {
     }
 
     fn search(&self, filter: &MediaFilter) -> PersistenceResult<Vec<Media>> {
-        let mut clauses: Vec<String> = Vec::new();
-        let mut values: Vec<rusqlite::types::Value> = Vec::new();
-        let like = |text: &str| {
-            format!(
-                "%{}%",
-                text.replace('\\', "\\\\")
-                    .replace('%', "\\%")
-                    .replace('_', "\\_")
-            )
-        };
-        if let Some(query) = filter
-            .query
-            .as_deref()
-            .map(str::trim)
-            .filter(|q| !q.is_empty())
-        {
-            clauses.push(
-                "(media.file_name LIKE ? ESCAPE '\\' COLLATE NOCASE \
-                  OR media.path LIKE ? ESCAPE '\\' COLLATE NOCASE)"
-                    .to_string(),
-            );
-            values.push(like(query).into());
-            values.push(like(query).into());
-        }
-        if let Some(media_type) = filter.media_type {
-            clauses.push("media.media_type = ?".to_string());
-            values.push(media_type.as_str().to_string().into());
-        }
-        if let Some(date_from) = &filter.date_from {
-            clauses.push("substr(COALESCE(media.taken_at, media.imported_at), 1, 10) >= ?".into());
-            values.push(date_from.clone().into());
-        }
-        if let Some(date_to) = &filter.date_to {
-            clauses.push("substr(COALESCE(media.taken_at, media.imported_at), 1, 10) <= ?".into());
-            values.push(date_to.clone().into());
-        }
-        if let Some(tag) = filter
-            .tag
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-        {
-            clauses.push(
-                "EXISTS(SELECT 1 FROM media_tag JOIN tag ON tag.id = media_tag.tag_id \
-                 WHERE media_tag.media_id = media.id AND tag.name = ? COLLATE NOCASE)"
-                    .to_string(),
-            );
-            values.push(tag.to_lowercase().into());
-        }
-        if let Some(camera) = filter
-            .camera
-            .as_deref()
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-        {
-            clauses.push(
-                "(media.camera_make LIKE ? ESCAPE '\\' COLLATE NOCASE \
-                  OR media.camera_model LIKE ? ESCAPE '\\' COLLATE NOCASE)"
-                    .to_string(),
-            );
-            values.push(like(camera).into());
-            values.push(like(camera).into());
-        }
-        if filter.favorites_only {
-            clauses
-                .push("EXISTS(SELECT 1 FROM favorite WHERE favorite.media_id = media.id)".into());
-        }
-        if filter.missing_only {
-            clauses.push("media.missing_at IS NOT NULL".into());
-        }
-        let where_clause = if clauses.is_empty() {
-            String::new()
-        } else {
-            format!(" WHERE {}", clauses.join(" AND "))
-        };
+        let (where_clause, values) = search_where(filter);
         let connection = self.database.lock()?;
         let mut statement = connection
-            .prepare(&format!(
+            .prepare_cached(&format!(
                 "SELECT {MEDIA_COLUMNS} FROM media{where_clause} \
                  ORDER BY media.imported_at, media.id"
             ))
@@ -235,6 +256,46 @@ impl MediaRepository for SqliteMediaRepository<'_> {
             .map_err(infrastructure_error)?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(infrastructure_error)
+    }
+
+    fn search_page(
+        &self,
+        filter: &MediaFilter,
+        limit: i64,
+        offset: i64,
+    ) -> PersistenceResult<MediaPage> {
+        let limit = limit.clamp(1, 200);
+        let offset = offset.max(0);
+        let (where_clause, values) = search_where(filter);
+        let connection = self.database.lock()?;
+        let total: i64 = connection
+            .query_row(
+                &format!("SELECT COUNT(*) FROM media{where_clause}"),
+                rusqlite::params_from_iter(values.iter()),
+                |row| row.get(0),
+            )
+            .map_err(infrastructure_error)?;
+        let mut page_values = values;
+        page_values.push(limit.into());
+        page_values.push(offset.into());
+        let mut statement = connection
+            .prepare_cached(&format!(
+                "SELECT {MEDIA_COLUMNS} FROM media{where_clause} \
+                 ORDER BY media.imported_at, media.id LIMIT ? OFFSET ?"
+            ))
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map(rusqlite::params_from_iter(page_values), media_from_row)
+            .map_err(infrastructure_error)?;
+        let items = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)?;
+        Ok(MediaPage {
+            items,
+            total,
+            limit,
+            offset,
+        })
     }
 
     fn mark_missing(&self, id: i64, missing_at: &str) -> PersistenceResult<()> {
@@ -1032,6 +1093,32 @@ mod tests {
             })
             .expect("literal");
         assert!(literal.is_empty());
+    }
+
+    #[test]
+    fn search_page_limits_and_counts() {
+        let database = Database::open_in_memory().expect("banco");
+        let repository = SqliteMediaRepository::new(&database);
+        for index in 0..5 {
+            repository
+                .insert(&sample_media(&format!("/fotos/{index}.jpg")))
+                .expect("inserir");
+        }
+        let first = repository
+            .search_page(&MediaFilter::default(), 2, 0)
+            .expect("primeira página");
+        assert_eq!(first.total, 5);
+        assert_eq!(first.items.len(), 2);
+        let last = repository
+            .search_page(&MediaFilter::default(), 2, 4)
+            .expect("última página");
+        assert_eq!(last.items.len(), 1);
+        assert_ne!(first.items[0].id, last.items[0].id);
+        let clamped = repository
+            .search_page(&MediaFilter::default(), 10_000, -5)
+            .expect("limites");
+        assert_eq!(clamped.limit, 200);
+        assert_eq!(clamped.offset, 0);
     }
 
     #[test]

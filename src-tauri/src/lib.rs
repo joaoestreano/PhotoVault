@@ -87,6 +87,7 @@ pub fn run() {
             commands::set_favorite,
             commands::list_favorites,
             commands::search_media,
+            commands::search_media_page,
             commands::authorize_media
         ])
         .run(tauri::generate_context!())

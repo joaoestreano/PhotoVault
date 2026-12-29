@@ -171,7 +171,7 @@ export function listFavorites(): Promise<Media[]> {
   return invoke<Media[]>("list_favorites");
 }
 
-import type { MediaFilter } from "../types/media";
+import type { MediaFilter, MediaPage } from "../types/media";
 
 export function searchMedia(filter: MediaFilter): Promise<Media[]> {
   return invoke<Media[]>("search_media", { filter });
@@ -182,4 +182,12 @@ export function searchMedia(filter: MediaFilter): Promise<Media[]> {
 export async function getMediaSrc(mediaId: number): Promise<string> {
   const path = await invoke<string>("authorize_media", { mediaId });
   return convertFileSrc(path);
+}
+
+export function searchMediaPage(
+  filter: MediaFilter,
+  limit: number,
+  offset: number,
+): Promise<MediaPage> {
+  return invoke<MediaPage>("search_media_page", { filter, limit, offset });
 }

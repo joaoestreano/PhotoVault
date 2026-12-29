@@ -74,3 +74,10 @@ export interface MediaFilter {
   favoritesOnly: boolean;
   missingOnly: boolean;
 }
+
+export interface MediaPage {
+  items: Media[];
+  total: number;
+  limit: number;
+  offset: number;
+}

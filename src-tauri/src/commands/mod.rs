@@ -188,14 +188,44 @@ impl From<crate::domain::ImportSummary> for ImportSummaryDto {
 /// Importa arquivos escolhidos pelo usuário (PV-014). Valida extensão
 /// e existência no backend; erros voltam por arquivo.
 #[tauri::command]
-pub fn import_files(database: State<'_, Arc<Database>>, paths: Vec<String>) -> ImportSummaryDto {
-    crate::infrastructure::files::import_paths(&database, &paths).into()
+pub async fn import_files(
+    database: State<'_, Arc<Database>>,
+    paths: Vec<String>,
+) -> ImportSummaryDto {
+    // PV-028: trabalho pesado fora da thread da interface.
+    let database = database.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::infrastructure::files::import_paths(&database, &paths).into()
+    })
+    .await
+    .unwrap_or_else(|_| ImportSummaryDto {
+        imported: 0,
+        already_cataloged: 0,
+        marked_missing: 0,
+        errors: vec![ImportErrorDto {
+            path: String::new(),
+            message: "a importação foi interrompida".to_string(),
+        }],
+    })
 }
 
 /// Indexa um diretório autorizado (PV-015), recursivamente.
 #[tauri::command]
-pub fn index_directory(database: State<'_, Arc<Database>>, path: String) -> ImportSummaryDto {
-    crate::infrastructure::files::index_directory(&database, std::path::Path::new(&path)).into()
+pub async fn index_directory(database: State<'_, Arc<Database>>, path: String) -> ImportSummaryDto {
+    let database = database.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::infrastructure::files::index_directory(&database, std::path::Path::new(&path)).into()
+    })
+    .await
+    .unwrap_or_else(|_| ImportSummaryDto {
+        imported: 0,
+        already_cataloged: 0,
+        marked_missing: 0,
+        errors: vec![ImportErrorDto {
+            path: String::new(),
+            message: "a indexação foi interrompida".to_string(),
+        }],
+    })
 }
 
 /// Diretório monitorado exposto ao frontend (PV-016).
@@ -236,7 +266,7 @@ pub fn list_watched_directories(
 
 /// Registra um diretório para monitoramento e já sincroniza (PV-016).
 #[tauri::command]
-pub fn add_watched_directory(
+pub async fn add_watched_directory(
     database: State<'_, Arc<Database>>,
     path: String,
 ) -> Result<ImportSummaryDto, AppError> {
@@ -253,7 +283,12 @@ pub fn add_watched_directory(
             &crate::application::catalog::now_iso(),
         )
         .map_err(AppError::from)?;
-    Ok(crate::infrastructure::files::sync_watched_directory(&database, &directory).into())
+    let database = database.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::infrastructure::files::sync_watched_directory(&database, &directory).into()
+    })
+    .await
+    .map_err(|_| AppError::internal("add_watched_directory"))
 }
 
 #[tauri::command]
@@ -269,21 +304,35 @@ pub fn remove_watched_directory(
 
 /// Sincroniza agora todos os diretórios monitorados (PV-016).
 #[tauri::command]
-pub fn sync_watched_directories(database: State<'_, Arc<Database>>) -> ImportSummaryDto {
-    use crate::domain::WatchedDirectoryRepository;
-    let directories =
-        crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database)
-            .list()
-            .unwrap_or_default();
-    let mut total = crate::domain::ImportSummary::default();
-    for directory in &directories {
-        let summary = crate::infrastructure::files::sync_watched_directory(&database, directory);
-        total.imported += summary.imported;
-        total.already_cataloged += summary.already_cataloged;
-        total.marked_missing += summary.marked_missing;
-        total.errors.extend(summary.errors);
-    }
-    total.into()
+pub async fn sync_watched_directories(database: State<'_, Arc<Database>>) -> ImportSummaryDto {
+    let database = database.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        use crate::domain::WatchedDirectoryRepository;
+        let directories =
+            crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database)
+                .list()
+                .unwrap_or_default();
+        let mut total = crate::domain::ImportSummary::default();
+        for directory in &directories {
+            let summary =
+                crate::infrastructure::files::sync_watched_directory(&database, directory);
+            total.imported += summary.imported;
+            total.already_cataloged += summary.already_cataloged;
+            total.marked_missing += summary.marked_missing;
+            total.errors.extend(summary.errors);
+        }
+        ImportSummaryDto::from(total)
+    })
+    .await
+    .unwrap_or_else(|_| ImportSummaryDto {
+        imported: 0,
+        already_cataloged: 0,
+        marked_missing: 0,
+        errors: vec![ImportErrorDto {
+            path: String::new(),
+            message: "a sincronização foi interrompida".to_string(),
+        }],
+    })
 }
 
 /// Grupo de duplicados exposto ao frontend (PV-017).
@@ -303,8 +352,13 @@ pub struct DuplicatesDto {
 
 /// Calcula hashes pendentes e agrupa duplicados (PV-017).
 #[tauri::command]
-pub fn find_duplicates(database: State<'_, Arc<Database>>) -> DuplicatesDto {
-    let (groups, errors) = crate::infrastructure::files::find_duplicates(&database);
+pub async fn find_duplicates(database: State<'_, Arc<Database>>) -> DuplicatesDto {
+    let database = database.inner().clone();
+    let (groups, errors) = tauri::async_runtime::spawn_blocking(move || {
+        crate::infrastructure::files::find_duplicates(&database)
+    })
+    .await
+    .unwrap_or_default();
     DuplicatesDto {
         groups: groups
             .into_iter()
@@ -325,8 +379,21 @@ pub fn find_duplicates(database: State<'_, Arc<Database>>) -> DuplicatesDto {
 
 /// Relê metadados EXIF de todo o catálogo (PV-018).
 #[tauri::command]
-pub fn refresh_metadata(database: State<'_, Arc<Database>>) -> ImportSummaryDto {
-    crate::infrastructure::files::refresh_metadata(&database).into()
+pub async fn refresh_metadata(database: State<'_, Arc<Database>>) -> ImportSummaryDto {
+    let database = database.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::infrastructure::files::refresh_metadata(&database).into()
+    })
+    .await
+    .unwrap_or_else(|_| ImportSummaryDto {
+        imported: 0,
+        already_cataloged: 0,
+        marked_missing: 0,
+        errors: vec![ImportErrorDto {
+            path: String::new(),
+            message: "a atualização de metadados foi interrompida".to_string(),
+        }],
+    })
 }
 
 /// Diretórios do app conhecidos pelo backend (PV-019): o frontend
@@ -756,20 +823,87 @@ pub fn search_media(
     }
     let repository = SqliteMediaRepository::new(&database);
     Ok(repository
-        .search(&crate::domain::MediaFilter {
-            query: filter.query,
-            media_type,
-            date_from: filter.date_from,
-            date_to: filter.date_to,
-            tag: filter.tag,
-            camera: filter.camera,
-            favorites_only: filter.favorites_only,
-            missing_only: filter.missing_only,
-        })
+        .search(&media_filter(filter, media_type))
         .map_err(AppError::from)?
         .into_iter()
         .map(MediaDto::from)
         .collect())
+}
+
+fn media_filter(
+    filter: MediaFilterDto,
+    media_type: Option<MediaType>,
+) -> crate::domain::MediaFilter {
+    crate::domain::MediaFilter {
+        query: filter.query,
+        media_type,
+        date_from: filter.date_from,
+        date_to: filter.date_to,
+        tag: filter.tag,
+        camera: filter.camera,
+        favorites_only: filter.favorites_only,
+        missing_only: filter.missing_only,
+    }
+}
+
+fn parse_filter(filter: MediaFilterDto) -> Result<crate::domain::MediaFilter, AppError> {
+    let media_type = match filter.media_type.as_deref() {
+        None | Some("") => None,
+        Some("photo") => Some(MediaType::Photo),
+        Some("video") => Some(MediaType::Video),
+        Some(_) => return Err(AppError::validation("tipo de mídia inválido")),
+    };
+    let valid_date = |value: &Option<String>| {
+        value.as_deref().is_none_or(|date| {
+            date.len() == 10
+                && date.chars().enumerate().all(|(index, ch)| {
+                    if index == 4 || index == 7 {
+                        ch == '-'
+                    } else {
+                        ch.is_ascii_digit()
+                    }
+                })
+        })
+    };
+    if !valid_date(&filter.date_from) || !valid_date(&filter.date_to) {
+        return Err(AppError::validation("data inválida; use AAAA-MM-DD"));
+    }
+    Ok(media_filter(filter, media_type))
+}
+
+/// Página de mídias exposta ao frontend (PV-028).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaPageDto {
+    pub items: Vec<MediaDto>,
+    pub total: i64,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+/// Busca paginada para a galeria carregar em lotes (PV-028).
+#[tauri::command]
+pub async fn search_media_page(
+    database: State<'_, Arc<Database>>,
+    filter: MediaFilterDto,
+    limit: i64,
+    offset: i64,
+) -> Result<MediaPageDto, AppError> {
+    let filter = parse_filter(filter)?;
+    let database = database.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let page = SqliteMediaRepository::new(&database)
+            .search_page(&filter, limit, offset)
+            .map_err(AppError::from)?;
+        Ok(MediaPageDto {
+            items: page.items.into_iter().map(MediaDto::from).collect(),
+            total: page.total,
+            limit: page.limit,
+            offset: page.offset,
+        })
+    })
+    .await
+    .map_err(|_| AppError::internal("search_media_page"))?
 }
 
 /// Autoriza a leitura de uma mídia catalogada pelo asset protocol e

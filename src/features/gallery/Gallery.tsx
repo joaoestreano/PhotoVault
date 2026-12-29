@@ -14,11 +14,11 @@ import {
   importFiles,
   indexDirectory,
   listAlbums,
-  listMedia,
+  listTags,
   pickDirectory,
   pickFiles,
   refreshMetadata,
-  searchMedia,
+  searchMediaPage,
 } from "../../services/catalog";
 import type { Album, ImportSummary, Media, MediaFilter } from "../../types/media";
 import MediaGrid from "./MediaGrid";
@@ -29,7 +29,9 @@ import "../../styles/gallery.css";
 type LoadState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; media: Media[] };
+  | { status: "ready"; media: Media[]; total: number };
+
+const PAGE_SIZE = 120;
 
 export default function Gallery({
   refreshToken = 0,
@@ -52,6 +54,7 @@ export default function Gallery({
     missingOnly: false,
   });
   const [allTags, setAllTags] = useState<string[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
   const filtersActive =
     Boolean(filter.query || filter.mediaType || filter.dateFrom || filter.dateTo || filter.tag || filter.camera) ||
     filter.favoritesOnly ||
@@ -60,27 +63,49 @@ export default function Gallery({
 
   const load = useCallback(async () => {
     try {
-      const [media, catalog] = await Promise.all([
-        searchMedia(filter),
-        listMedia(),
+      // PV-028: primeira página + lista de tags, sem baixar o catálogo todo.
+      const [page, tags] = await Promise.all([
+        searchMediaPage(filter, PAGE_SIZE, 0),
+        listTags(),
       ]);
-      setAllTags(
-        [...new Set(catalog.flatMap((item) => item.tags ?? []))].sort(),
-      );
-      setState({ status: "ready", media });
+      setAllTags(tags.map((tag) => tag.name).sort());
+      setState({ status: "ready", media: page.items, total: page.total });
     } catch (error) {
       setState({
         status: "error",
-        message:
-          errorMessage(error, "Falha ao listar mídias."),
+        message: errorMessage(error, "Falha ao listar mídias."),
       });
     }
   }, [filter]);
 
+  const loadMore = useCallback(async () => {
+    if (state.status !== "ready" || loadingMore) return;
+    try {
+      setLoadingMore(true);
+      const page = await searchMediaPage(filter, PAGE_SIZE, state.media.length);
+      setState((current) => {
+        if (current.status !== "ready") return current;
+        const known = new Set(current.media.map((item) => item.id));
+        return {
+          status: "ready",
+          total: page.total,
+          media: [
+            ...current.media,
+            ...page.items.filter((item) => !known.has(item.id)),
+          ],
+        };
+      });
+    } catch (error) {
+      toast("error", errorMessage(error, "Falha ao carregar mais mídias."));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [filter, loadingMore, state, toast]);
+
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 250);
     return () => window.clearTimeout(timer);
-  }, [load]);
+  }, [load, refreshToken]);
 
   const runImport = useCallback(
     async (action: () => Promise<ImportSummary | null>) => {
@@ -131,25 +156,6 @@ export default function Gallery({
     [runImport],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    listMedia()
-      .then((media) => {
-        if (!cancelled) setState({ status: "ready", media });
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setState({
-            status: "error",
-            message:
-              errorMessage(error, "Falha ao listar mídias."),
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshToken]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -487,6 +493,20 @@ export default function Gallery({
         )}
       />
       )}
+      {state.media.length < state.total ? (
+        <div className="gallery__load-more">
+          <span>
+            Mostrando {state.media.length} de {state.total} itens
+          </span>
+          <Button
+            variant="secondary"
+            loading={loadingMore}
+            onClick={() => void loadMore()}
+          >
+            Carregar mais
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
