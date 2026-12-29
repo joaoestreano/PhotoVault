@@ -63,7 +63,14 @@ pub fn run() {
             commands::sync_watched_directories,
             commands::find_duplicates,
             commands::refresh_metadata,
-            commands::get_thumbnail
+            commands::get_thumbnail,
+            commands::list_albums,
+            commands::create_album,
+            commands::update_album,
+            commands::delete_album,
+            commands::list_album_media,
+            commands::add_media_to_album,
+            commands::remove_media_from_album
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

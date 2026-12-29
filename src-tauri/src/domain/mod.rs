@@ -100,6 +100,8 @@ pub struct Album {
     pub cover_media_id: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
+    /// Quantidade de mídias no álbum (PV-020), calculada na listagem.
+    pub media_count: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,7 +153,17 @@ pub trait MediaRepository {
 pub trait AlbumRepository {
     fn create(&self, name: &str, description: Option<&str>, now: &str) -> PersistenceResult<Album>;
     fn list(&self) -> PersistenceResult<Vec<Album>>;
+    fn update(
+        &self,
+        id: i64,
+        name: &str,
+        description: Option<&str>,
+        now: &str,
+    ) -> PersistenceResult<()>;
+    /// Exclui o álbum e seus vínculos; as mídias permanecem no catálogo.
+    fn delete(&self, id: i64) -> PersistenceResult<()>;
     fn add_media(&self, album_id: i64, media_id: i64, added_at: &str) -> PersistenceResult<()>;
+    fn remove_media(&self, album_id: i64, media_id: i64) -> PersistenceResult<()>;
     fn list_media(&self, album_id: i64) -> PersistenceResult<Vec<Media>>;
 }
 

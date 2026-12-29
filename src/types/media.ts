@@ -44,3 +44,13 @@ export interface DuplicatesResult {
   groups: DuplicateGroup[];
   errors: ImportError[];
 }
+
+export interface Album {
+  id: number;
+  name: string;
+  description: string | null;
+  coverMediaId: number | null;
+  createdAt: string;
+  updatedAt: string;
+  mediaCount: number;
+}

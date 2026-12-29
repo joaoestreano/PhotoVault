@@ -89,3 +89,46 @@ export function getThumbnail(mediaId: number): Promise<string | null> {
   }
   return pending;
 }
+
+import type { Album } from "../types/media";
+
+export function listAlbums(): Promise<Album[]> {
+  return invoke<Album[]>("list_albums");
+}
+
+export function createAlbum(
+  name: string,
+  description: string | null,
+): Promise<Album> {
+  return invoke<Album>("create_album", { name, description });
+}
+
+export function updateAlbum(
+  id: number,
+  name: string,
+  description: string | null,
+): Promise<void> {
+  return invoke<void>("update_album", { id, name, description });
+}
+
+export function deleteAlbum(id: number): Promise<void> {
+  return invoke<void>("delete_album", { id });
+}
+
+export function listAlbumMedia(albumId: number): Promise<Media[]> {
+  return invoke<Media[]>("list_album_media", { albumId });
+}
+
+export function addMediaToAlbum(
+  albumId: number,
+  mediaIds: number[],
+): Promise<void> {
+  return invoke<void>("add_media_to_album", { albumId, mediaIds });
+}
+
+export function removeMediaFromAlbum(
+  albumId: number,
+  mediaIds: number[],
+): Promise<void> {
+  return invoke<void>("remove_media_from_album", { albumId, mediaIds });
+}

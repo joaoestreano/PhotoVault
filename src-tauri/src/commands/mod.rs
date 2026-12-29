@@ -278,3 +278,168 @@ pub async fn get_thumbnail(
     }
     Ok(thumbnail.map(|path| path.to_string_lossy().to_string()))
 }
+
+/// Álbum exposto ao frontend (PV-020).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumDto {
+    pub id: i64,
+    pub name: String,
+    pub description: Option<String>,
+    pub cover_media_id: Option<i64>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub media_count: i64,
+}
+
+impl From<crate::domain::Album> for AlbumDto {
+    fn from(album: crate::domain::Album) -> Self {
+        Self {
+            id: album.id,
+            name: album.name,
+            description: album.description,
+            cover_media_id: album.cover_media_id,
+            created_at: album.created_at,
+            updated_at: album.updated_at,
+            media_count: album.media_count,
+        }
+    }
+}
+
+fn validate_album(
+    name: &str,
+    description: &Option<String>,
+) -> Result<(String, Option<String>), String> {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 120 {
+        return Err("o nome do álbum deve ter de 1 a 120 caracteres".to_string());
+    }
+    let description = description
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string);
+    if description
+        .as_deref()
+        .is_some_and(|text| text.chars().count() > 500)
+    {
+        return Err("a descrição deve ter no máximo 500 caracteres".to_string());
+    }
+    Ok((name, description))
+}
+
+fn album_error(error: crate::domain::PersistenceError) -> String {
+    let message = error.to_string();
+    if message.contains("UNIQUE") {
+        "já existe um álbum com esse nome".to_string()
+    } else {
+        message
+    }
+}
+
+#[tauri::command]
+pub fn list_albums(database: State<'_, Arc<Database>>) -> Result<Vec<AlbumDto>, String> {
+    use crate::domain::AlbumRepository;
+    Ok(
+        crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
+            .list()
+            .map_err(album_error)?
+            .into_iter()
+            .map(AlbumDto::from)
+            .collect(),
+    )
+}
+
+#[tauri::command]
+pub fn create_album(
+    database: State<'_, Arc<Database>>,
+    name: String,
+    description: Option<String>,
+) -> Result<AlbumDto, String> {
+    use crate::domain::AlbumRepository;
+    let (name, description) = validate_album(&name, &description)?;
+    crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
+        .create(
+            &name,
+            description.as_deref(),
+            &crate::application::catalog::now_iso(),
+        )
+        .map(AlbumDto::from)
+        .map_err(album_error)
+}
+
+#[tauri::command]
+pub fn update_album(
+    database: State<'_, Arc<Database>>,
+    id: i64,
+    name: String,
+    description: Option<String>,
+) -> Result<(), String> {
+    use crate::domain::AlbumRepository;
+    let (name, description) = validate_album(&name, &description)?;
+    crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
+        .update(
+            id,
+            &name,
+            description.as_deref(),
+            &crate::application::catalog::now_iso(),
+        )
+        .map_err(album_error)
+}
+
+#[tauri::command]
+pub fn delete_album(database: State<'_, Arc<Database>>, id: i64) -> Result<(), String> {
+    use crate::domain::AlbumRepository;
+    crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
+        .delete(id)
+        .map_err(album_error)
+}
+
+#[tauri::command]
+pub fn list_album_media(
+    database: State<'_, Arc<Database>>,
+    album_id: i64,
+) -> Result<Vec<MediaDto>, String> {
+    use crate::domain::AlbumRepository;
+    Ok(
+        crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
+            .list_media(album_id)
+            .map_err(album_error)?
+            .into_iter()
+            .map(MediaDto::from)
+            .collect(),
+    )
+}
+
+#[tauri::command]
+pub fn add_media_to_album(
+    database: State<'_, Arc<Database>>,
+    album_id: i64,
+    media_ids: Vec<i64>,
+) -> Result<(), String> {
+    use crate::domain::AlbumRepository;
+    let repository = crate::infrastructure::repositories::SqliteAlbumRepository::new(&database);
+    let now = crate::application::catalog::now_iso();
+    for media_id in media_ids {
+        repository
+            .add_media(album_id, media_id, &now)
+            .map_err(album_error)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn remove_media_from_album(
+    database: State<'_, Arc<Database>>,
+    album_id: i64,
+    media_ids: Vec<i64>,
+) -> Result<(), String> {
+    use crate::domain::AlbumRepository;
+    let repository = crate::infrastructure::repositories::SqliteAlbumRepository::new(&database);
+    for media_id in media_ids {
+        repository
+            .remove_media(album_id, media_id)
+            .map_err(album_error)?;
+    }
+    Ok(())
+}

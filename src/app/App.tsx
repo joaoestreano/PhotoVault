@@ -5,6 +5,7 @@ import { Button, EmptyState, Modal } from "../components";
 import Gallery from "../features/gallery/Gallery";
 import WatchedFolders from "../features/settings/WatchedFolders";
 import Duplicates from "../features/duplicates/Duplicates";
+import Albums from "../features/albums/Albums";
 import "../styles/app.css";
 import "../styles/components.css";
 
@@ -32,6 +33,8 @@ export default function App() {
         <section className="content__body" aria-label={section.title}>
           {section.id === "biblioteca" ? (
             <Gallery />
+          ) : section.id === "albuns" ? (
+            <Albums />
           ) : section.id === "duplicados" ? (
             <Duplicates />
           ) : section.id === "configuracoes" ? (

@@ -234,6 +234,7 @@ impl AlbumRepository for SqliteAlbumRepository<'_> {
             cover_media_id: None,
             created_at: now.to_string(),
             updated_at: now.to_string(),
+            media_count: 0,
         })
     }
 
@@ -241,8 +242,10 @@ impl AlbumRepository for SqliteAlbumRepository<'_> {
         let connection = self.database.lock()?;
         let mut statement = connection
             .prepare(
-                "SELECT id, name, description, cover_media_id, created_at, updated_at \
-                 FROM album ORDER BY name",
+                "SELECT album.id, album.name, album.description, album.cover_media_id, \
+                        album.created_at, album.updated_at, COUNT(album_media.media_id) \
+                 FROM album LEFT JOIN album_media ON album_media.album_id = album.id \
+                 GROUP BY album.id ORDER BY album.name COLLATE NOCASE",
             )
             .map_err(infrastructure_error)?;
         let rows = statement
@@ -254,11 +257,37 @@ impl AlbumRepository for SqliteAlbumRepository<'_> {
                     cover_media_id: row.get(3)?,
                     created_at: row.get(4)?,
                     updated_at: row.get(5)?,
+                    media_count: row.get(6)?,
                 })
             })
             .map_err(infrastructure_error)?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(infrastructure_error)
+    }
+
+    fn update(
+        &self,
+        id: i64,
+        name: &str,
+        description: Option<&str>,
+        now: &str,
+    ) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute(
+                "UPDATE album SET name = ?2, description = ?3, updated_at = ?4 WHERE id = ?1",
+                params![id, name, description, now],
+            )
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
+    fn delete(&self, id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute("DELETE FROM album WHERE id = ?1", [id])
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
     }
 
     fn add_media(&self, album_id: i64, media_id: i64, added_at: &str) -> PersistenceResult<()> {
@@ -270,6 +299,17 @@ impl AlbumRepository for SqliteAlbumRepository<'_> {
                          (SELECT COALESCE(MAX(position), -1) + 1 FROM album_media \
                           WHERE album_id = ?1))",
                 params![album_id, media_id, added_at],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(())
+    }
+
+    fn remove_media(&self, album_id: i64, media_id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "DELETE FROM album_media WHERE album_id = ?1 AND media_id = ?2",
+                params![album_id, media_id],
             )
             .map_err(infrastructure_error)?;
         Ok(())
@@ -675,6 +715,24 @@ mod tests {
         assert_eq!(albums.list().expect("listar álbuns").len(), 1);
         assert_eq!(
             albums.list_media(album.id).expect("mídias do álbum").len(),
+            1
+        );
+        assert_eq!(albums.list().expect("contagem")[0].media_count, 1);
+        albums
+            .update(album.id, "Viagem 2026", None, NOW)
+            .expect("editar álbum");
+        assert_eq!(albums.list().expect("editado")[0].name, "Viagem 2026");
+        albums
+            .remove_media(album.id, media.id)
+            .expect("remover mídia do álbum");
+        assert!(albums.list_media(album.id).expect("vazio").is_empty());
+        albums.delete(album.id).expect("excluir álbum");
+        assert!(albums.list().expect("sem álbuns").is_empty());
+        assert_eq!(
+            SqliteMediaRepository::new(&database)
+                .list()
+                .expect("mídia preservada")
+                .len(),
             1
         );
 

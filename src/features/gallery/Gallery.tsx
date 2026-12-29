@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Alert,
@@ -9,17 +9,17 @@ import {
   useToast,
 } from "../../components";
 import {
+  addMediaToAlbum,
   importFiles,
   indexDirectory,
+  listAlbums,
   listMedia,
   pickDirectory,
   pickFiles,
   refreshMetadata,
 } from "../../services/catalog";
-import type { ImportSummary } from "../../types/media";
-import type { Media } from "../../types/media";
-import MediaCard from "./MediaCard";
-import { formatFileSize } from "./format";
+import type { Album, ImportSummary, Media } from "../../types/media";
+import MediaGrid from "./MediaGrid";
 import "../../styles/gallery.css";
 
 type LoadState =
@@ -33,25 +33,15 @@ export default function Gallery({
   refreshToken?: number;
 }) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [detail, setDetail] = useState<Media | null>(null);
-  const lastClicked = useRef<number | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportSummary | null>(null);
+  const [albumPicker, setAlbumPicker] = useState<Media[] | null>(null);
+  const [albums, setAlbums] = useState<Album[]>([]);
   const toast = useToast();
 
-  const applyMedia = useCallback((media: Media[]) => {
-    setState({ status: "ready", media });
-    setSelected(
-      (current) =>
-        new Set([...current].filter((id) => media.some((m) => m.id === id))),
-    );
-  }, []);
-
   const load = useCallback(async () => {
-    setState({ status: "loading" });
     try {
-      applyMedia(await listMedia());
+      setState({ status: "ready", media: await listMedia() });
     } catch (error) {
       setState({
         status: "error",
@@ -59,7 +49,7 @@ export default function Gallery({
           error instanceof Error ? error.message : "Falha ao listar mídias.",
       });
     }
-  }, [applyMedia]);
+  }, []);
 
   const runImport = useCallback(
     async (action: () => Promise<ImportSummary | null>) => {
@@ -116,7 +106,7 @@ export default function Gallery({
     let cancelled = false;
     listMedia()
       .then((media) => {
-        if (!cancelled) applyMedia(media);
+        if (!cancelled) setState({ status: "ready", media });
       })
       .catch((error: unknown) => {
         if (!cancelled) {
@@ -132,7 +122,7 @@ export default function Gallery({
     return () => {
       cancelled = true;
     };
-  }, [applyMedia, refreshToken]);
+  }, [refreshToken]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -146,38 +136,19 @@ export default function Gallery({
     return () => unlisten?.();
   }, [load]);
 
-  const handleSelect = useCallback(
-    (media: Media, event: React.MouseEvent) => {
-      setSelected((current) => {
-        const next = new Set(current);
-        if (
-          event.shiftKey &&
-          lastClicked.current !== null &&
-          state.status === "ready"
-        ) {
-          const ids = state.media.map((item) => item.id);
-          const from = ids.indexOf(lastClicked.current);
-          const to = ids.indexOf(media.id);
-          if (from >= 0 && to >= 0) {
-            const [start, end] = from < to ? [from, to] : [to, from];
-            ids.slice(start, end + 1).forEach((id) => next.add(id));
-            return next;
-          }
-        }
-        if (event.ctrlKey || event.metaKey) {
-          if (next.has(media.id)) next.delete(media.id);
-          else next.add(media.id);
-        } else if (next.size === 1 && next.has(media.id)) {
-          next.clear();
-        } else {
-          next.clear();
-          next.add(media.id);
-        }
-        return next;
-      });
-      lastClicked.current = media.id;
+  const openAlbumPicker = useCallback(
+    async (selected: Media[]) => {
+      try {
+        setAlbums(await listAlbums());
+        setAlbumPicker(selected);
+      } catch (error) {
+        toast(
+          "error",
+          error instanceof Error ? error.message : "Falha ao listar álbuns.",
+        );
+      }
     },
-    [state],
+    [toast],
   );
 
   const importModal = importResult ? (
@@ -186,8 +157,8 @@ export default function Gallery({
       onClose={() => setImportResult(null)}
     >
       <p>
-        {importResult.imported} importado(s), {importResult.alreadyCataloged} já
-        catalogado(s), {importResult.errors.length} com erro:
+        {importResult.imported} importado(s), {importResult.alreadyCataloged}{" "}
+        já catalogado(s), {importResult.errors.length} com erro:
       </p>
       <ul className="import-errors">
         {importResult.errors.map((error) => (
@@ -196,6 +167,49 @@ export default function Gallery({
           </li>
         ))}
       </ul>
+    </Modal>
+  ) : null;
+
+  const albumModal = albumPicker ? (
+    <Modal title="Adicionar a álbum" onClose={() => setAlbumPicker(null)}>
+      {albums.length === 0 ? (
+        <p>Nenhum álbum criado ainda. Crie um na seção Álbuns.</p>
+      ) : (
+        <ul className="album-picker">
+          {albums.map((album) => (
+            <li key={album.id}>
+              <button
+                type="button"
+                className="album-picker__item"
+                onClick={() => {
+                  void addMediaToAlbum(
+                    album.id,
+                    albumPicker.map((item) => item.id),
+                  )
+                    .then(() => {
+                      toast(
+                        "success",
+                        `${albumPicker.length} mídia(s) adicionada(s) a “${album.name}”.`,
+                      );
+                      setAlbumPicker(null);
+                    })
+                    .catch((error: unknown) =>
+                      toast(
+                        "error",
+                        error instanceof Error
+                          ? error.message
+                          : "Falha ao adicionar ao álbum.",
+                      ),
+                    );
+                }}
+              >
+                <strong>{album.name}</strong>
+                <span>{album.mediaCount} mídia(s)</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Modal>
   ) : null;
 
@@ -251,123 +265,55 @@ export default function Gallery({
   return (
     <div className="gallery">
       {importModal}
-      <div className="gallery__toolbar">
-        <span>
-          {state.media.length} {state.media.length === 1 ? "item" : "itens"}
-          {selected.size > 0
-            ? ` · ${selected.size} selecionado${selected.size === 1 ? "" : "s"}`
-            : ""}
-        </span>
-        <div className="gallery__actions">
-          <Button loading={importing} onClick={() => void handleImport()}>
-            Importar arquivos
-          </Button>
-          <Button
-            variant="secondary"
-            loading={importing}
-            onClick={() => void handleIndex()}
-          >
-            Indexar pasta
-          </Button>
-          <Button
-            variant="ghost"
-            loading={importing}
-            onClick={() =>
-              void runImport(async () => {
-                const summary = await refreshMetadata();
-                await load();
-                toast(
-                  "success",
-                  `Metadados atualizados em ${summary.imported} arquivo(s).`,
-                );
-                return null;
-              })
-            }
-          >
-            Atualizar metadados
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() =>
-              setSelected(new Set(state.media.map((item) => item.id)))
-            }
-          >
-            Selecionar tudo
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={selected.size === 0}
-            onClick={() => setSelected(new Set())}
-          >
-            Limpar seleção
-          </Button>
-        </div>
-      </div>
-
-      <div className="gallery__grid" role="listbox" aria-multiselectable="true">
-        {state.media.map((media) => (
-          <MediaCard
-            key={media.id}
-            media={media}
-            selected={selected.has(media.id)}
-            onSelect={handleSelect}
-            onOpen={setDetail}
-          />
-        ))}
-      </div>
-
-      {detail ? (
-        <Modal title={detail.fileName} onClose={() => setDetail(null)}>
-          <dl className="media-detail">
-            <div>
-              <dt>Caminho</dt>
-              <dd>{detail.path}</dd>
-            </div>
-            <div>
-              <dt>Tipo</dt>
-              <dd>{detail.mediaType === "video" ? "Vídeo" : "Foto"}</dd>
-            </div>
-            <div>
-              <dt>Tamanho</dt>
-              <dd>{formatFileSize(detail.fileSize)}</dd>
-            </div>
-            {detail.width && detail.height ? (
-              <div>
-                <dt>Dimensões</dt>
-                <dd>
-                  {detail.width}×{detail.height}
-                </dd>
-              </div>
-            ) : null}
-            {detail.takenAt ? (
-              <div>
-                <dt>Capturada em</dt>
-                <dd>{detail.takenAt}</dd>
-              </div>
-            ) : null}
-            {detail.cameraMake || detail.cameraModel ? (
-              <div>
-                <dt>Câmera</dt>
-                <dd>
-                  {[detail.cameraMake, detail.cameraModel]
-                    .filter(Boolean)
-                    .join(" ")}
-                </dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>Importada em</dt>
-              <dd>{detail.importedAt}</dd>
-            </div>
-            {detail.missingAt ? (
-              <div>
-                <dt>Ausente desde</dt>
-                <dd>{detail.missingAt}</dd>
-              </div>
-            ) : null}
-          </dl>
-        </Modal>
-      ) : null}
+      {albumModal}
+      <MediaGrid
+        media={state.media}
+        toolbar={(selected, clearSelection) => (
+          <>
+            <Button loading={importing} onClick={() => void handleImport()}>
+              Importar arquivos
+            </Button>
+            <Button
+              variant="secondary"
+              loading={importing}
+              onClick={() => void handleIndex()}
+            >
+              Indexar pasta
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={selected.length === 0}
+              onClick={() => void openAlbumPicker(selected)}
+            >
+              Adicionar a álbum
+            </Button>
+            <Button
+              variant="ghost"
+              loading={importing}
+              onClick={() =>
+                void runImport(async () => {
+                  const summary = await refreshMetadata();
+                  await load();
+                  toast(
+                    "success",
+                    `Metadados atualizados em ${summary.imported} arquivo(s).`,
+                  );
+                  return null;
+                })
+              }
+            >
+              Atualizar metadados
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={selected.length === 0}
+              onClick={clearSelection}
+            >
+              Limpar seleção
+            </Button>
+          </>
+        )}
+      />
     </div>
   );
 }
