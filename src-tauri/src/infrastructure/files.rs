@@ -120,6 +120,11 @@ pub struct ScanResult {
 /// diretório não são seguidos (evita ciclos).
 pub fn scan_directory(root: &Path) -> ScanResult {
     let mut result = ScanResult::default();
+    // A canonicalização valida o escopo (PV-026), mas os caminhos
+    // devolvidos ficam sob a raiz como o usuário a escolheu: no Windows
+    // o caminho canonicalizado ganha o prefixo `\\?\`, que quebraria a
+    // comparação com o catálogo e poluiria a interface.
+    let display_root = absolute_path(root);
     let root = match access::canonical_directory(root) {
         Ok(root) => root,
         Err(message) => {
@@ -166,7 +171,8 @@ pub fn scan_directory(root: &Path) -> ScanResult {
                 }
                 Ok(file_type) if file_type.is_file() => {
                     if media_type_for_path(&path).is_some() && access::is_within(&path, &root) {
-                        result.files.push(path);
+                        let relative = path.strip_prefix(&root).unwrap_or(&path);
+                        result.files.push(display_root.join(relative));
                     }
                 }
                 Ok(_) => {}

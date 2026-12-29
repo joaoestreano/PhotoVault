@@ -273,13 +273,15 @@ pub async fn add_watched_directory(
     use crate::domain::WatchedDirectoryRepository;
     // PV-026: só diretório real, canonicalizado e fora da raiz do disco
     // pode virar escopo monitorado.
-    let canonical =
-        crate::infrastructure::access::canonical_directory(std::path::Path::new(&path))?;
+    crate::infrastructure::access::canonical_directory(std::path::Path::new(&path))?;
     let repository =
         crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database);
+    // Guarda o caminho como escolhido (sem o prefixo `\\?\` do Windows);
+    // a validação de escopo canonicaliza a cada sincronização.
     let directory = repository
         .add(
-            &canonical.to_string_lossy(),
+            &crate::infrastructure::files::absolute_path(std::path::Path::new(&path))
+                .to_string_lossy(),
             &crate::application::catalog::now_iso(),
         )
         .map_err(AppError::from)?;
