@@ -191,41 +191,29 @@ impl From<crate::domain::ImportSummary> for ImportSummaryDto {
 pub async fn import_files(
     database: State<'_, Arc<Database>>,
     paths: Vec<String>,
-) -> ImportSummaryDto {
-    // PV-028: trabalho pesado fora da thread da interface.
+) -> Result<ImportSummaryDto, AppError> {
+    // PV-028: trabalho pesado fora da thread da interface. Comando
+    // assíncrono com State precisa devolver Result (exigência do Tauri).
     let database = database.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         crate::infrastructure::files::import_paths(&database, &paths).into()
     })
     .await
-    .unwrap_or_else(|_| ImportSummaryDto {
-        imported: 0,
-        already_cataloged: 0,
-        marked_missing: 0,
-        errors: vec![ImportErrorDto {
-            path: String::new(),
-            message: "a importação foi interrompida".to_string(),
-        }],
-    })
+    .map_err(|_| AppError::internal("import_files"))
 }
 
 /// Indexa um diretório autorizado (PV-015), recursivamente.
 #[tauri::command]
-pub async fn index_directory(database: State<'_, Arc<Database>>, path: String) -> ImportSummaryDto {
+pub async fn index_directory(
+    database: State<'_, Arc<Database>>,
+    path: String,
+) -> Result<ImportSummaryDto, AppError> {
     let database = database.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         crate::infrastructure::files::index_directory(&database, std::path::Path::new(&path)).into()
     })
     .await
-    .unwrap_or_else(|_| ImportSummaryDto {
-        imported: 0,
-        already_cataloged: 0,
-        marked_missing: 0,
-        errors: vec![ImportErrorDto {
-            path: String::new(),
-            message: "a indexação foi interrompida".to_string(),
-        }],
-    })
+    .map_err(|_| AppError::internal("index_directory"))
 }
 
 /// Diretório monitorado exposto ao frontend (PV-016).
@@ -306,7 +294,9 @@ pub fn remove_watched_directory(
 
 /// Sincroniza agora todos os diretórios monitorados (PV-016).
 #[tauri::command]
-pub async fn sync_watched_directories(database: State<'_, Arc<Database>>) -> ImportSummaryDto {
+pub async fn sync_watched_directories(
+    database: State<'_, Arc<Database>>,
+) -> Result<ImportSummaryDto, AppError> {
     let database = database.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         use crate::domain::WatchedDirectoryRepository;
@@ -326,15 +316,7 @@ pub async fn sync_watched_directories(database: State<'_, Arc<Database>>) -> Imp
         ImportSummaryDto::from(total)
     })
     .await
-    .unwrap_or_else(|_| ImportSummaryDto {
-        imported: 0,
-        already_cataloged: 0,
-        marked_missing: 0,
-        errors: vec![ImportErrorDto {
-            path: String::new(),
-            message: "a sincronização foi interrompida".to_string(),
-        }],
-    })
+    .map_err(|_| AppError::internal("sync_watched_directories"))
 }
 
 /// Grupo de duplicados exposto ao frontend (PV-017).
@@ -354,14 +336,16 @@ pub struct DuplicatesDto {
 
 /// Calcula hashes pendentes e agrupa duplicados (PV-017).
 #[tauri::command]
-pub async fn find_duplicates(database: State<'_, Arc<Database>>) -> DuplicatesDto {
+pub async fn find_duplicates(
+    database: State<'_, Arc<Database>>,
+) -> Result<DuplicatesDto, AppError> {
     let database = database.inner().clone();
     let (groups, errors) = tauri::async_runtime::spawn_blocking(move || {
         crate::infrastructure::files::find_duplicates(&database)
     })
     .await
-    .unwrap_or_default();
-    DuplicatesDto {
+    .map_err(|_| AppError::internal("find_duplicates"))?;
+    Ok(DuplicatesDto {
         groups: groups
             .into_iter()
             .map(|group| DuplicateGroupDto {
@@ -376,26 +360,20 @@ pub async fn find_duplicates(database: State<'_, Arc<Database>>) -> DuplicatesDt
                 message: error.message,
             })
             .collect(),
-    }
+    })
 }
 
 /// Relê metadados EXIF de todo o catálogo (PV-018).
 #[tauri::command]
-pub async fn refresh_metadata(database: State<'_, Arc<Database>>) -> ImportSummaryDto {
+pub async fn refresh_metadata(
+    database: State<'_, Arc<Database>>,
+) -> Result<ImportSummaryDto, AppError> {
     let database = database.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         crate::infrastructure::files::refresh_metadata(&database).into()
     })
     .await
-    .unwrap_or_else(|_| ImportSummaryDto {
-        imported: 0,
-        already_cataloged: 0,
-        marked_missing: 0,
-        errors: vec![ImportErrorDto {
-            path: String::new(),
-            message: "a atualização de metadados foi interrompida".to_string(),
-        }],
-    })
+    .map_err(|_| AppError::internal("refresh_metadata"))
 }
 
 /// Diretórios do app conhecidos pelo backend (PV-019): o frontend

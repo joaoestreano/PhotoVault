@@ -31,3 +31,12 @@ temporário do sistema.
 Ao remover o plugin opener na PV-026, a dependência
 `tauri-plugin-opener` ficou sem uso e o Clippy do CI (`-D warnings`)
 passou a falhar. Dependência removida do `Cargo.toml`.
+
+## Quarta causa encontrada
+
+Comandos assíncronos do Tauri que recebem `State` precisam devolver
+`Result`. Importar, indexar, sincronizar, duplicados e atualizar
+metadados (assíncronos desde a PV-028) devolviam o DTO direto e não
+compilavam. Agora devolvem `Result<_, AppError>`, com erro interno
+padronizado se a tarefa for interrompida. Clippy para
+`x86_64-pc-windows-msvc` limpo localmente via cargo-xwin.
