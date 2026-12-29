@@ -15,6 +15,7 @@ export interface Media {
   cameraMake?: string | null;
   cameraModel?: string | null;
   tags: string[];
+  isFavorite: boolean;
 }
 
 export interface ImportError {

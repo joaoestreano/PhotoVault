@@ -73,6 +73,8 @@ pub struct Media {
     pub missing_at: Option<String>,
     /// Nomes das tags associadas (PV-021), ordenados.
     pub tags: Vec<String>,
+    /// Marcada como favorita (PV-022, tabela própria da PV-009).
+    pub is_favorite: bool,
 }
 
 /// Dados de uma mídia ainda sem `id`, para inserção.
@@ -281,6 +283,7 @@ mod duplicate_tests {
             camera_model: None,
             missing_at: None,
             tags: Vec::new(),
+            is_favorite: false,
         }
     }
 

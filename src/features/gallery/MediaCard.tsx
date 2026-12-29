@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getThumbnail } from "../../services/catalog";
+import { getThumbnail, setFavorite } from "../../services/catalog";
 import type { Media } from "../../types/media";
 import { formatFileSize } from "./format";
 
@@ -8,6 +8,7 @@ interface MediaCardProps {
   selected: boolean;
   onSelect: (media: Media, event: React.MouseEvent) => void;
   onOpen: (media: Media) => void;
+  onFavoriteChange?: (media: Media, favorite: boolean) => void;
 }
 
 export default function MediaCard({
@@ -15,9 +16,23 @@ export default function MediaCard({
   selected,
   onSelect,
   onOpen,
+  onFavoriteChange,
 }: MediaCardProps) {
   const missing = media.missingAt !== null;
   const [thumbnail, setThumbnail] = useState<string | null>(null);
+  const [favorite, setFavoriteState] = useState(media.isFavorite ?? false);
+
+  const toggleFavorite = async (event: React.MouseEvent) => {
+    event.stopPropagation();
+    const next = !favorite;
+    setFavoriteState(next);
+    try {
+      await setFavorite(media.id, next);
+      onFavoriteChange?.(media, next);
+    } catch {
+      setFavoriteState(!next);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -61,6 +76,16 @@ export default function MediaCard({
           <span>{media.mediaType === "video" ? "▶" : "▦"}</span>
         )}
         {selected ? <span className="media-card__check">✓</span> : null}
+        <button
+          type="button"
+          className={`media-card__favorite${favorite ? " media-card__favorite--active" : ""}`}
+          aria-label={favorite ? "Remover dos favoritos" : "Marcar como favorita"}
+          aria-pressed={favorite}
+          onClick={(event) => void toggleFavorite(event)}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          {favorite ? "★" : "☆"}
+        </button>
         {missing ? <span className="media-card__badge">Ausente</span> : null}
       </div>
       <div className="media-card__info">

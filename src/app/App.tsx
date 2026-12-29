@@ -7,6 +7,7 @@ import WatchedFolders from "../features/settings/WatchedFolders";
 import Duplicates from "../features/duplicates/Duplicates";
 import Albums from "../features/albums/Albums";
 import Tags from "../features/tags/Tags";
+import Favorites from "../features/favorites/Favorites";
 import "../styles/app.css";
 import "../styles/components.css";
 
@@ -34,6 +35,8 @@ export default function App() {
         <section className="content__body" aria-label={section.title}>
           {section.id === "biblioteca" ? (
             <Gallery />
+          ) : section.id === "favoritos" ? (
+            <Favorites />
           ) : section.id === "albuns" ? (
             <Albums />
           ) : section.id === "tags" ? (

@@ -162,3 +162,11 @@ export function untagMedia(mediaId: number, name: string): Promise<void> {
 export function listMediaByTag(tagId: number): Promise<Media[]> {
   return invoke<Media[]>("list_media_by_tag", { tagId });
 }
+
+export function setFavorite(mediaId: number, favorite: boolean): Promise<void> {
+  return invoke<void>("set_favorite", { mediaId, favorite });
+}
+
+export function listFavorites(): Promise<Media[]> {
+  return invoke<Media[]>("list_favorites");
+}

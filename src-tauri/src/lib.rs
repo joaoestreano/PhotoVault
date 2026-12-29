@@ -77,7 +77,9 @@ pub fn run() {
             commands::delete_tag,
             commands::tag_media,
             commands::untag_media,
-            commands::list_media_by_tag
+            commands::list_media_by_tag,
+            commands::set_favorite,
+            commands::list_favorites
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

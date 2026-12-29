@@ -9,10 +9,12 @@ export default function MediaGrid({
   media,
   toolbar,
   detailActions,
+  onFavoriteChange,
 }: {
   media: Media[];
   toolbar?: (selected: Media[], clearSelection: () => void) => ReactNode;
   detailActions?: (media: Media, close: () => void) => ReactNode;
+  onFavoriteChange?: (media: Media, favorite: boolean) => void;
 }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [detail, setDetail] = useState<Media | null>(null);
@@ -73,6 +75,7 @@ export default function MediaGrid({
             selected={selected.has(item.id)}
             onSelect={handleSelect}
             onOpen={setDetail}
+            onFavoriteChange={onFavoriteChange}
           />
         ))}
       </div>

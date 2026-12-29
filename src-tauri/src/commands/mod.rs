@@ -36,6 +36,7 @@ pub struct MediaDto {
     pub camera_make: Option<String>,
     pub camera_model: Option<String>,
     pub tags: Vec<String>,
+    pub is_favorite: bool,
 }
 
 impl From<Media> for MediaDto {
@@ -59,6 +60,7 @@ impl From<Media> for MediaDto {
             camera_make: media.camera_make,
             camera_model: media.camera_model,
             tags: media.tags,
+            is_favorite: media.is_favorite,
         }
     }
 }
@@ -575,6 +577,40 @@ pub fn list_media_by_tag(
         crate::infrastructure::repositories::SqliteTagRepository::new(&database)
             .list_media(tag_id)
             .map_err(tag_error)?
+            .into_iter()
+            .map(MediaDto::from)
+            .collect(),
+    )
+}
+
+/// Marca/desmarca favorita (PV-022).
+#[tauri::command]
+pub fn set_favorite(
+    database: State<'_, Arc<Database>>,
+    media_id: i64,
+    favorite: bool,
+) -> Result<(), String> {
+    use crate::domain::FavoriteRepository;
+    let repository = crate::infrastructure::repositories::SqliteFavoriteRepository::new(&database);
+    if favorite {
+        repository
+            .add(media_id, &crate::application::catalog::now_iso())
+            .map_err(|error| error.to_string())
+    } else {
+        repository
+            .remove(media_id)
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// Coleção de favoritos, mais recentes primeiro (PV-022).
+#[tauri::command]
+pub fn list_favorites(database: State<'_, Arc<Database>>) -> Result<Vec<MediaDto>, String> {
+    use crate::domain::FavoriteRepository;
+    Ok(
+        crate::infrastructure::repositories::SqliteFavoriteRepository::new(&database)
+            .list()
+            .map_err(|error| error.to_string())?
             .into_iter()
             .map(MediaDto::from)
             .collect(),

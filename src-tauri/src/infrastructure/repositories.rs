@@ -19,7 +19,8 @@ const MEDIA_COLUMNS: &str = "media.id, media.path, media.file_name, media.media_
                              (SELECT GROUP_CONCAT(name, ',') FROM \
                                 (SELECT tag.name AS name FROM tag \
                                  JOIN media_tag ON media_tag.tag_id = tag.id \
-                                 WHERE media_tag.media_id = media.id ORDER BY tag.name))";
+                                 WHERE media_tag.media_id = media.id ORDER BY tag.name)), \
+                             EXISTS(SELECT 1 FROM favorite WHERE favorite.media_id = media.id)";
 
 fn media_from_row(row: &Row<'_>) -> rusqlite::Result<Media> {
     let media_type: String = row.get(3)?;
@@ -47,6 +48,7 @@ fn media_from_row(row: &Row<'_>) -> rusqlite::Result<Media> {
             .get::<_, Option<String>>(15)?
             .map(|joined| joined.split(',').map(str::to_string).collect())
             .unwrap_or_default(),
+        is_favorite: row.get(16)?,
     })
 }
 
