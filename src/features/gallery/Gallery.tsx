@@ -20,6 +20,8 @@ import {
 } from "../../services/catalog";
 import type { Album, ImportSummary, Media } from "../../types/media";
 import MediaGrid from "./MediaGrid";
+import TagEditor from "../tags/TagEditor";
+import "../../styles/tags.css";
 import "../../styles/gallery.css";
 
 type LoadState =
@@ -37,6 +39,7 @@ export default function Gallery({
   const [importResult, setImportResult] = useState<ImportSummary | null>(null);
   const [albumPicker, setAlbumPicker] = useState<Media[] | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
+  const [tagFilter, setTagFilter] = useState("");
   const toast = useToast();
 
   const load = useCallback(async () => {
@@ -267,7 +270,14 @@ export default function Gallery({
       {importModal}
       {albumModal}
       <MediaGrid
-        media={state.media}
+        media={
+          tagFilter
+            ? state.media.filter((item) => (item.tags ?? []).includes(tagFilter))
+            : state.media
+        }
+        detailActions={(media) => (
+          <TagEditor media={media} onChanged={() => void load()} />
+        )}
         toolbar={(selected, clearSelection) => (
           <>
             <Button loading={importing} onClick={() => void handleImport()}>
@@ -287,6 +297,21 @@ export default function Gallery({
             >
               Adicionar a álbum
             </Button>
+            <select
+              className="tag-filter"
+              aria-label="Filtrar por tag"
+              value={tagFilter}
+              onChange={(event) => setTagFilter(event.target.value)}
+            >
+              <option value="">Todas as tags</option>
+              {[...new Set(state.media.flatMap((item) => item.tags ?? []))]
+                .sort()
+                .map((tag) => (
+                  <option key={tag} value={tag}>
+                    #{tag}
+                  </option>
+                ))}
+            </select>
             <Button
               variant="ghost"
               loading={importing}

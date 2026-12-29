@@ -1,5 +1,5 @@
 export type SectionId =
-  "biblioteca" | "albuns" | "favoritos" | "duplicados" | "configuracoes";
+  "biblioteca" | "albuns" | "favoritos" | "tags" | "duplicados" | "configuracoes";
 
 export interface Section {
   id: SectionId;
@@ -41,6 +41,15 @@ export const SECTIONS: Section[] = [
     emptyTitle: "Nenhum favorito ainda",
     emptyDescription:
       "Marque mídias como favoritas para encontrá-las rápido aqui.",
+  },
+  {
+    id: "tags",
+    label: "Tags",
+    icon: "#",
+    title: "Tags",
+    description: "Rótulos livres para organizar e filtrar suas mídias.",
+    emptyTitle: "Nenhuma tag criada",
+    emptyDescription: "Crie tags para encontrar mídias pelo tema.",
   },
   {
     id: "duplicados",

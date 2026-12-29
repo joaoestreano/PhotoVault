@@ -132,3 +132,33 @@ export function removeMediaFromAlbum(
 ): Promise<void> {
   return invoke<void>("remove_media_from_album", { albumId, mediaIds });
 }
+
+import type { Tag } from "../types/media";
+
+export function listTags(): Promise<Tag[]> {
+  return invoke<Tag[]>("list_tags");
+}
+
+export function createTag(name: string): Promise<Tag> {
+  return invoke<Tag>("create_tag", { name });
+}
+
+export function renameTag(id: number, name: string): Promise<void> {
+  return invoke<void>("rename_tag", { id, name });
+}
+
+export function deleteTag(id: number): Promise<void> {
+  return invoke<void>("delete_tag", { id });
+}
+
+export function tagMedia(mediaIds: number[], name: string): Promise<Tag> {
+  return invoke<Tag>("tag_media", { mediaIds, name });
+}
+
+export function untagMedia(mediaId: number, name: string): Promise<void> {
+  return invoke<void>("untag_media", { mediaId, name });
+}
+
+export function listMediaByTag(tagId: number): Promise<Media[]> {
+  return invoke<Media[]>("list_media_by_tag", { tagId });
+}

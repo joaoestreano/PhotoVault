@@ -6,6 +6,7 @@ import Gallery from "../features/gallery/Gallery";
 import WatchedFolders from "../features/settings/WatchedFolders";
 import Duplicates from "../features/duplicates/Duplicates";
 import Albums from "../features/albums/Albums";
+import Tags from "../features/tags/Tags";
 import "../styles/app.css";
 import "../styles/components.css";
 
@@ -35,6 +36,8 @@ export default function App() {
             <Gallery />
           ) : section.id === "albuns" ? (
             <Albums />
+          ) : section.id === "tags" ? (
+            <Tags />
           ) : section.id === "duplicados" ? (
             <Duplicates />
           ) : section.id === "configuracoes" ? (

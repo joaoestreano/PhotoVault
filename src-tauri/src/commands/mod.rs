@@ -35,6 +35,7 @@ pub struct MediaDto {
     pub missing_at: Option<String>,
     pub camera_make: Option<String>,
     pub camera_model: Option<String>,
+    pub tags: Vec<String>,
 }
 
 impl From<Media> for MediaDto {
@@ -57,6 +58,7 @@ impl From<Media> for MediaDto {
             missing_at: media.missing_at,
             camera_make: media.camera_make,
             camera_model: media.camera_model,
+            tags: media.tags,
         }
     }
 }
@@ -442,4 +444,139 @@ pub fn remove_media_from_album(
             .map_err(album_error)?;
     }
     Ok(())
+}
+
+/// Tag exposta ao frontend (PV-021).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagDto {
+    pub id: i64,
+    pub name: String,
+    pub created_at: String,
+    pub media_count: i64,
+}
+
+impl From<crate::domain::Tag> for TagDto {
+    fn from(tag: crate::domain::Tag) -> Self {
+        Self {
+            id: tag.id,
+            name: tag.name,
+            created_at: tag.created_at,
+            media_count: tag.media_count,
+        }
+    }
+}
+
+fn validate_tag_name(name: &str) -> Result<String, String> {
+    let normalized = name.trim().to_lowercase();
+    if normalized.is_empty() || normalized.chars().count() > 50 || normalized.contains(',') {
+        return Err("a tag deve ter de 1 a 50 caracteres, sem vírgula".to_string());
+    }
+    Ok(normalized)
+}
+
+fn tag_error(error: crate::domain::PersistenceError) -> String {
+    let message = error.to_string();
+    if message.contains("UNIQUE") {
+        "já existe uma tag com esse nome".to_string()
+    } else {
+        message
+    }
+}
+
+#[tauri::command]
+pub fn list_tags(database: State<'_, Arc<Database>>) -> Result<Vec<TagDto>, String> {
+    use crate::domain::TagRepository;
+    Ok(
+        crate::infrastructure::repositories::SqliteTagRepository::new(&database)
+            .list()
+            .map_err(tag_error)?
+            .into_iter()
+            .map(TagDto::from)
+            .collect(),
+    )
+}
+
+#[tauri::command]
+pub fn create_tag(database: State<'_, Arc<Database>>, name: String) -> Result<TagDto, String> {
+    use crate::domain::TagRepository;
+    let name = validate_tag_name(&name)?;
+    crate::infrastructure::repositories::SqliteTagRepository::new(&database)
+        .create_or_get(&name, &crate::application::catalog::now_iso())
+        .map(TagDto::from)
+        .map_err(tag_error)
+}
+
+#[tauri::command]
+pub fn rename_tag(database: State<'_, Arc<Database>>, id: i64, name: String) -> Result<(), String> {
+    use crate::domain::TagRepository;
+    let name = validate_tag_name(&name)?;
+    crate::infrastructure::repositories::SqliteTagRepository::new(&database)
+        .rename(id, &name)
+        .map_err(tag_error)
+}
+
+#[tauri::command]
+pub fn delete_tag(database: State<'_, Arc<Database>>, id: i64) -> Result<(), String> {
+    use crate::domain::TagRepository;
+    crate::infrastructure::repositories::SqliteTagRepository::new(&database)
+        .delete(id)
+        .map_err(tag_error)
+}
+
+/// Associa uma tag (criando se preciso) às mídias dadas (PV-021).
+#[tauri::command]
+pub fn tag_media(
+    database: State<'_, Arc<Database>>,
+    media_ids: Vec<i64>,
+    name: String,
+) -> Result<TagDto, String> {
+    use crate::domain::TagRepository;
+    let name = validate_tag_name(&name)?;
+    let repository = crate::infrastructure::repositories::SqliteTagRepository::new(&database);
+    let tag = repository
+        .create_or_get(&name, &crate::application::catalog::now_iso())
+        .map_err(tag_error)?;
+    for media_id in media_ids {
+        repository.tag_media(media_id, tag.id).map_err(tag_error)?;
+    }
+    Ok(tag.into())
+}
+
+#[tauri::command]
+pub fn untag_media(
+    database: State<'_, Arc<Database>>,
+    media_id: i64,
+    name: String,
+) -> Result<(), String> {
+    use crate::domain::TagRepository;
+    let name = validate_tag_name(&name)?;
+    let repository = crate::infrastructure::repositories::SqliteTagRepository::new(&database);
+    if let Some(tag) = repository
+        .list()
+        .map_err(tag_error)?
+        .into_iter()
+        .find(|tag| tag.name == name)
+    {
+        repository
+            .untag_media(media_id, tag.id)
+            .map_err(tag_error)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_media_by_tag(
+    database: State<'_, Arc<Database>>,
+    tag_id: i64,
+) -> Result<Vec<MediaDto>, String> {
+    use crate::domain::TagRepository;
+    Ok(
+        crate::infrastructure::repositories::SqliteTagRepository::new(&database)
+            .list_media(tag_id)
+            .map_err(tag_error)?
+            .into_iter()
+            .map(MediaDto::from)
+            .collect(),
+    )
 }

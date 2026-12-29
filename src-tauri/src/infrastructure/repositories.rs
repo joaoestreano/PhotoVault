@@ -11,9 +11,15 @@ use crate::domain::{
 
 use super::database::{Database, infrastructure_error};
 
-const MEDIA_COLUMNS: &str = "id, path, file_name, media_type, file_size, width, height, \
-                             duration_ms, taken_at, imported_at, hash, thumbnail_path, missing_at, \
-                             camera_make, camera_model";
+const MEDIA_COLUMNS: &str = "media.id, media.path, media.file_name, media.media_type, \
+                             media.file_size, media.width, media.height, media.duration_ms, \
+                             media.taken_at, media.imported_at, media.hash, \
+                             media.thumbnail_path, media.missing_at, media.camera_make, \
+                             media.camera_model, \
+                             (SELECT GROUP_CONCAT(name, ',') FROM \
+                                (SELECT tag.name AS name FROM tag \
+                                 JOIN media_tag ON media_tag.tag_id = tag.id \
+                                 WHERE media_tag.media_id = media.id ORDER BY tag.name))";
 
 fn media_from_row(row: &Row<'_>) -> rusqlite::Result<Media> {
     let media_type: String = row.get(3)?;
@@ -37,6 +43,10 @@ fn media_from_row(row: &Row<'_>) -> rusqlite::Result<Media> {
         missing_at: row.get(12)?,
         camera_make: row.get(13)?,
         camera_model: row.get(14)?,
+        tags: row
+            .get::<_, Option<String>>(15)?
+            .map(|joined| joined.split(',').map(str::to_string).collect())
+            .unwrap_or_default(),
     })
 }
 
@@ -92,7 +102,9 @@ impl MediaRepository for SqliteMediaRepository<'_> {
     fn get_by_id(&self, id: i64) -> PersistenceResult<Option<Media>> {
         let connection = self.database.lock()?;
         let mut statement = connection
-            .prepare(&format!("SELECT {MEDIA_COLUMNS} FROM media WHERE id = ?1"))
+            .prepare(&format!(
+                "SELECT {MEDIA_COLUMNS} FROM media WHERE media.id = ?1"
+            ))
             .map_err(infrastructure_error)?;
         let mut rows = statement
             .query_map([id], media_from_row)
@@ -107,7 +119,7 @@ impl MediaRepository for SqliteMediaRepository<'_> {
         let connection = self.database.lock()?;
         let mut statement = connection
             .prepare(&format!(
-                "SELECT {MEDIA_COLUMNS} FROM media WHERE path = ?1"
+                "SELECT {MEDIA_COLUMNS} FROM media WHERE media.path = ?1"
             ))
             .map_err(infrastructure_error)?;
         let mut rows = statement
@@ -123,7 +135,7 @@ impl MediaRepository for SqliteMediaRepository<'_> {
         let connection = self.database.lock()?;
         let mut statement = connection
             .prepare(&format!(
-                "SELECT {MEDIA_COLUMNS} FROM media ORDER BY imported_at, id"
+                "SELECT {MEDIA_COLUMNS} FROM media ORDER BY media.imported_at, media.id"
             ))
             .map_err(infrastructure_error)?;
         let rows = statement
@@ -355,13 +367,16 @@ impl TagRepository for SqliteTagRepository<'_> {
             .map_err(infrastructure_error)?;
         connection
             .query_row(
-                "SELECT id, name, created_at FROM tag WHERE name = ?1",
+                "SELECT tag.id, tag.name, tag.created_at, COUNT(media_tag.media_id) \
+                 FROM tag LEFT JOIN media_tag ON media_tag.tag_id = tag.id \
+                 WHERE tag.name = ?1 GROUP BY tag.id",
                 [&normalized],
                 |row| {
                     Ok(Tag {
                         id: row.get(0)?,
                         name: row.get(1)?,
                         created_at: row.get(2)?,
+                        media_count: row.get(3)?,
                     })
                 },
             )
@@ -379,12 +394,84 @@ impl TagRepository for SqliteTagRepository<'_> {
         Ok(())
     }
 
+    fn list(&self) -> PersistenceResult<Vec<Tag>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT tag.id, tag.name, tag.created_at, COUNT(media_tag.media_id) \
+                 FROM tag LEFT JOIN media_tag ON media_tag.tag_id = tag.id \
+                 GROUP BY tag.id ORDER BY tag.name",
+            )
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(Tag {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    created_at: row.get(2)?,
+                    media_count: row.get(3)?,
+                })
+            })
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+
+    fn rename(&self, id: i64, name: &str) -> PersistenceResult<()> {
+        let normalized = name.trim().to_lowercase();
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute(
+                "UPDATE tag SET name = ?2 WHERE id = ?1",
+                params![id, normalized],
+            )
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
+    fn delete(&self, id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute("DELETE FROM tag WHERE id = ?1", [id])
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
+    fn untag_media(&self, media_id: i64, tag_id: i64) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        connection
+            .execute(
+                "DELETE FROM media_tag WHERE media_id = ?1 AND tag_id = ?2",
+                params![media_id, tag_id],
+            )
+            .map_err(infrastructure_error)?;
+        Ok(())
+    }
+
+    fn list_media(&self, tag_id: i64) -> PersistenceResult<Vec<Media>> {
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(&format!(
+                "SELECT {MEDIA_COLUMNS} FROM media \
+                 JOIN media_tag ON media_tag.media_id = media.id \
+                 WHERE media_tag.tag_id = ?1 \
+                 ORDER BY media.imported_at, media.id"
+            ))
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map([tag_id], media_from_row)
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+
     fn list_for_media(&self, media_id: i64) -> PersistenceResult<Vec<Tag>> {
         let connection = self.database.lock()?;
         let mut statement = connection
             .prepare(
-                "SELECT tag.id, tag.name, tag.created_at FROM tag \
-                 JOIN media_tag ON media_tag.tag_id = tag.id \
+                "SELECT tag.id, tag.name, tag.created_at, \
+                        (SELECT COUNT(*) FROM media_tag WHERE media_tag.tag_id = tag.id) \
+                 FROM tag JOIN media_tag ON media_tag.tag_id = tag.id \
                  WHERE media_tag.media_id = ?1 ORDER BY tag.name",
             )
             .map_err(infrastructure_error)?;
@@ -394,6 +481,7 @@ impl TagRepository for SqliteTagRepository<'_> {
                     id: row.get(0)?,
                     name: row.get(1)?,
                     created_at: row.get(2)?,
+                    media_count: row.get(3)?,
                 })
             })
             .map_err(infrastructure_error)?;
@@ -748,6 +836,23 @@ mod tests {
             tags.list_for_media(media.id).expect("tags da mídia").len(),
             1
         );
+        assert_eq!(tags.list().expect("listar tags")[0].media_count, 1);
+        assert_eq!(tags.list_media(tag.id).expect("filtrar por tag").len(), 1);
+        assert_eq!(
+            SqliteMediaRepository::new(&database)
+                .get_by_id(media.id)
+                .expect("mídia com tags")
+                .expect("existe")
+                .tags,
+            vec!["viagem".to_string()]
+        );
+        tags.rename(tag.id, "Férias").expect("renomear tag");
+        assert_eq!(tags.list().expect("renomeada")[0].name, "férias");
+        tags.untag_media(media.id, tag.id)
+            .expect("remover associação");
+        assert!(tags.list_media(tag.id).expect("sem mídias").is_empty());
+        tags.delete(tag.id).expect("excluir tag");
+        assert!(tags.list().expect("sem tags").is_empty());
 
         let favorites = SqliteFavoriteRepository::new(&database);
         assert!(!favorites.is_favorite(media.id).expect("não favorito"));

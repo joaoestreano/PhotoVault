@@ -71,6 +71,8 @@ pub struct Media {
     pub camera_model: Option<String>,
     /// Preenchido quando o arquivo some do disco; o registro é preservado.
     pub missing_at: Option<String>,
+    /// Nomes das tags associadas (PV-021), ordenados.
+    pub tags: Vec<String>,
 }
 
 /// Dados de uma mídia ainda sem `id`, para inserção.
@@ -110,6 +112,8 @@ pub struct Tag {
     /// Nome normalizado em minúsculas pela aplicação.
     pub name: String,
     pub created_at: String,
+    /// Quantidade de mídias com a tag (PV-021), calculada na listagem.
+    pub media_count: i64,
 }
 
 /// Agrupamento inteligente: o conteúdo é derivado de `rule_json` a cada
@@ -170,8 +174,14 @@ pub trait AlbumRepository {
 pub trait TagRepository {
     /// Cria a tag (nome normalizado em minúsculas) ou devolve a existente.
     fn create_or_get(&self, name: &str, now: &str) -> PersistenceResult<Tag>;
+    fn list(&self) -> PersistenceResult<Vec<Tag>>;
+    fn rename(&self, id: i64, name: &str) -> PersistenceResult<()>;
+    /// Exclui a tag e suas associações; as mídias permanecem.
+    fn delete(&self, id: i64) -> PersistenceResult<()>;
     fn tag_media(&self, media_id: i64, tag_id: i64) -> PersistenceResult<()>;
+    fn untag_media(&self, media_id: i64, tag_id: i64) -> PersistenceResult<()>;
     fn list_for_media(&self, media_id: i64) -> PersistenceResult<Vec<Tag>>;
+    fn list_media(&self, tag_id: i64) -> PersistenceResult<Vec<Media>>;
 }
 
 pub trait FavoriteRepository {
@@ -270,6 +280,7 @@ mod duplicate_tests {
             camera_make: None,
             camera_model: None,
             missing_at: None,
+            tags: Vec::new(),
         }
     }
 

@@ -14,6 +14,7 @@ export interface Media {
   missingAt: string | null;
   cameraMake?: string | null;
   cameraModel?: string | null;
+  tags: string[];
 }
 
 export interface ImportError {
@@ -52,5 +53,12 @@ export interface Album {
   coverMediaId: number | null;
   createdAt: string;
   updatedAt: string;
+  mediaCount: number;
+}
+
+export interface Tag {
+  id: number;
+  name: string;
+  createdAt: string;
   mediaCount: number;
 }
