@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { getThumbnail } from "../../services/catalog";
 import type { Media } from "../../types/media";
 import { formatFileSize } from "./format";
 
@@ -15,6 +17,19 @@ export default function MediaCard({
   onOpen,
 }: MediaCardProps) {
   const missing = media.missingAt !== null;
+  const [thumbnail, setThumbnail] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (media.mediaType === "photo" && !missing) {
+      getThumbnail(media.id).then((src) => {
+        if (!cancelled) setThumbnail(src);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [media.id, media.mediaType, missing]);
   return (
     <article
       className={`media-card${selected ? " media-card--selected" : ""}${
@@ -34,7 +49,17 @@ export default function MediaCard({
       }}
     >
       <div className="media-card__thumb" aria-hidden="true">
-        <span>{media.mediaType === "video" ? "▶" : "▦"}</span>
+        {thumbnail ? (
+          <img
+            className="media-card__image"
+            src={thumbnail}
+            alt=""
+            loading="lazy"
+            onError={() => setThumbnail(null)}
+          />
+        ) : (
+          <span>{media.mediaType === "video" ? "▶" : "▦"}</span>
+        )}
         {selected ? <span className="media-card__check">✓</span> : null}
         {missing ? <span className="media-card__badge">Ausente</span> : null}
       </div>

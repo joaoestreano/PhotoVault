@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::domain::{Media, MediaRepository, MediaType};
 use crate::infrastructure::database::Database;
@@ -239,4 +239,42 @@ pub fn find_duplicates(database: State<'_, Arc<Database>>) -> DuplicatesDto {
 #[tauri::command]
 pub fn refresh_metadata(database: State<'_, Arc<Database>>) -> ImportSummaryDto {
     crate::infrastructure::files::refresh_metadata(&database).into()
+}
+
+/// Diretórios do app conhecidos pelo backend (PV-019): o frontend
+/// nunca monta caminhos de cache por conta própria.
+#[derive(Debug, Clone)]
+pub struct AppPaths {
+    pub data_dir: std::path::PathBuf,
+}
+
+impl AppPaths {
+    pub fn thumbnails_dir(&self) -> std::path::PathBuf {
+        self.data_dir.join("thumbnails")
+    }
+}
+
+/// Garante e devolve a miniatura em cache da mídia (PV-019).
+/// `None` = vídeo/ausente: a galeria mantém o placeholder. A geração
+/// roda fora da thread da interface.
+#[tauri::command]
+pub async fn get_thumbnail(
+    app: AppHandle,
+    database: State<'_, Arc<Database>>,
+    paths: State<'_, AppPaths>,
+    media_id: i64,
+) -> Result<Option<String>, String> {
+    let database = database.inner().clone();
+    let cache_dir = paths.thumbnails_dir();
+    let thumbnail = tauri::async_runtime::spawn_blocking(move || {
+        crate::infrastructure::thumbnails::ensure_thumbnail(&database, &cache_dir, media_id)
+    })
+    .await
+    .map_err(|_| "falha ao gerar a miniatura".to_string())??;
+    if let Some(path) = &thumbnail {
+        // Escopo do asset protocol: só este arquivo de cache (PV-019;
+        // revisão completa de acesso é a PV-026).
+        let _ = app.asset_protocol_scope().allow_file(path);
+    }
+    Ok(thumbnail.map(|path| path.to_string_lossy().to_string()))
 }

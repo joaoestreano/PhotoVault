@@ -175,6 +175,21 @@ impl MediaRepository for SqliteMediaRepository<'_> {
         expect_one(changed)
     }
 
+    fn update_thumbnail_path(
+        &self,
+        id: i64,
+        thumbnail_path: Option<&str>,
+    ) -> PersistenceResult<()> {
+        let connection = self.database.lock()?;
+        let changed = connection
+            .execute(
+                "UPDATE media SET thumbnail_path = ?2 WHERE id = ?1",
+                params![id, thumbnail_path],
+            )
+            .map_err(infrastructure_error)?;
+        expect_one(changed)
+    }
+
     fn clear_missing(&self, id: i64) -> PersistenceResult<()> {
         let connection = self.database.lock()?;
         let changed = connection

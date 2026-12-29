@@ -140,6 +140,9 @@ pub trait MediaRepository {
         camera_make: Option<&str>,
         camera_model: Option<&str>,
     ) -> PersistenceResult<()>;
+    /// Persiste o caminho da miniatura em cache (PV-019).
+    fn update_thumbnail_path(&self, id: i64, thumbnail_path: Option<&str>)
+    -> PersistenceResult<()>;
     /// Limpa a marca de ausente quando o arquivo volta.
     fn clear_missing(&self, id: i64) -> PersistenceResult<()>;
     fn delete(&self, id: i64) -> PersistenceResult<()>;

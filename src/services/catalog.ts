@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { Media } from "../types/media";
 
 /** Acesso aos comandos Tauri do catálogo. O frontend nunca acessa
@@ -73,4 +73,19 @@ export function findDuplicates(): Promise<DuplicatesResult> {
 
 export function refreshMetadata(): Promise<ImportSummary> {
   return invoke<ImportSummary>("refresh_metadata");
+}
+
+const thumbnailCache = new Map<number, Promise<string | null>>();
+
+/** Miniatura em cache (PV-019) como URL do asset protocol.
+ * Falha/vídeo/ausente devolve `null` e o cartão mantém o placeholder. */
+export function getThumbnail(mediaId: number): Promise<string | null> {
+  let pending = thumbnailCache.get(mediaId);
+  if (!pending) {
+    pending = invoke<string | null>("get_thumbnail", { mediaId })
+      .then((path) => (path ? convertFileSrc(path) : null))
+      .catch(() => null);
+    thumbnailCache.set(mediaId, pending);
+  }
+  return pending;
 }

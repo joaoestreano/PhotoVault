@@ -42,6 +42,14 @@ pub fn run() {
                     .map_err(|error| error.to_string())?;
             let database = std::sync::Arc::new(database);
             infrastructure::watcher::spawn(database.clone(), app.handle().clone());
+            // Cache de miniaturas (PV-019) liberado no asset protocol;
+            // nenhum outro diretório é exposto à WebView por padrão.
+            let thumbnails_dir = data_dir.join("thumbnails");
+            std::fs::create_dir_all(&thumbnails_dir)?;
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(&thumbnails_dir, false);
+            app.manage(commands::AppPaths { data_dir });
             app.manage(database);
             Ok(())
         })
@@ -54,7 +62,8 @@ pub fn run() {
             commands::remove_watched_directory,
             commands::sync_watched_directories,
             commands::find_duplicates,
-            commands::refresh_metadata
+            commands::refresh_metadata,
+            commands::get_thumbnail
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
