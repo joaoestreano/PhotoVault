@@ -1,3 +1,4 @@
+import { errorMessage } from "../../services/errors";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -30,9 +31,7 @@ export default function WatchedFolders() {
       setError(null);
     } catch (loadError) {
       setError(
-        loadError instanceof Error
-          ? loadError.message
-          : "Falha ao listar pastas monitoradas.",
+        errorMessage(loadError, "Falha ao listar pastas monitoradas."),
       );
     }
   }, []);
@@ -46,9 +45,7 @@ export default function WatchedFolders() {
       .catch((loadError: unknown) => {
         if (!cancelled) {
           setError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Falha ao listar pastas monitoradas.",
+            errorMessage(loadError, "Falha ao listar pastas monitoradas."),
           );
         }
       });
@@ -66,9 +63,7 @@ export default function WatchedFolders() {
       } catch (actionError) {
         toast(
           "error",
-          actionError instanceof Error
-            ? actionError.message
-            : "Operação falhou.",
+          errorMessage(actionError, "Operação falhou."),
         );
       } finally {
         setBusy(false);

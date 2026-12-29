@@ -1,3 +1,4 @@
+import { errorMessage } from "../../services/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, LoadingState } from "../../components";
 import { getMediaSrc } from "../../services/catalog";
@@ -88,9 +89,7 @@ function ViewerStage({
       .catch((loadError: unknown) => {
         if (!cancelled) {
           setError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Não foi possível abrir a imagem.",
+            errorMessage(loadError, "Não foi possível abrir a imagem."),
           );
         }
       });

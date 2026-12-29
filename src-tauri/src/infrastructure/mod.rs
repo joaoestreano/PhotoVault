@@ -16,6 +16,7 @@ pub mod database;
 pub mod exif;
 pub mod files;
 pub mod hash;
+pub mod logging;
 pub mod repositories;
 pub mod thumbnails;
 pub mod watcher;

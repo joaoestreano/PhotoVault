@@ -1,3 +1,4 @@
+import { errorMessage } from "../../services/errors";
 import { useState } from "react";
 import { Button, TextField, useToast } from "../../components";
 import { tagMedia, untagMedia } from "../../services/catalog";
@@ -28,7 +29,7 @@ export default function TagEditor({
     } catch (error) {
       toast(
         "error",
-        error instanceof Error ? error.message : "Falha ao adicionar tag.",
+        errorMessage(error, "Falha ao adicionar tag."),
       );
     } finally {
       setBusy(false);
@@ -44,7 +45,7 @@ export default function TagEditor({
     } catch (error) {
       toast(
         "error",
-        error instanceof Error ? error.message : "Falha ao remover tag.",
+        errorMessage(error, "Falha ao remover tag."),
       );
     } finally {
       setBusy(false);

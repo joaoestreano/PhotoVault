@@ -16,6 +16,83 @@ use crate::domain::{Media, MediaRepository, MediaType};
 use crate::infrastructure::database::Database;
 use crate::infrastructure::repositories::SqliteMediaRepository;
 
+/// Erro padronizado exposto ao frontend (PV-027): código estável para
+/// diagnóstico e mensagem compreensível para o usuário. Detalhes
+/// internos (SQL, caminhos, erro do SO) nunca atravessam esta fronteira;
+/// vão para o log local com o código da operação.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl AppError {
+    pub fn validation(message: impl Into<String>) -> Self {
+        Self {
+            code: "validation",
+            message: message.into(),
+        }
+    }
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self {
+            code: "not_found",
+            message: message.into(),
+        }
+    }
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self {
+            code: "conflict",
+            message: message.into(),
+        }
+    }
+    pub fn io(message: impl Into<String>) -> Self {
+        Self {
+            code: "io",
+            message: message.into(),
+        }
+    }
+    pub fn internal(operation: &'static str) -> Self {
+        crate::infrastructure::logging::log_event(
+            crate::infrastructure::logging::Level::Error,
+            operation,
+            "codigo=internal",
+        );
+        Self {
+            code: "internal",
+            message: "Algo não funcionou como esperado. Tente novamente.".to_string(),
+        }
+    }
+}
+
+impl From<crate::domain::PersistenceError> for AppError {
+    fn from(error: crate::domain::PersistenceError) -> Self {
+        match error {
+            crate::domain::PersistenceError::NotFound => {
+                Self::not_found("Registro não encontrado.")
+            }
+            crate::domain::PersistenceError::Infrastructure(detail) => {
+                crate::infrastructure::logging::log_event(
+                    crate::infrastructure::logging::Level::Error,
+                    "persistence",
+                    &format!("codigo=persistence detalhe={detail}"),
+                );
+                Self {
+                    code: "persistence",
+                    message: "Não foi possível acessar o catálogo local. Tente novamente."
+                        .to_string(),
+                }
+            }
+        }
+    }
+}
+
+impl From<String> for AppError {
+    fn from(message: String) -> Self {
+        Self::validation(message)
+    }
+}
+
 /// Contrato de mídia exposto ao frontend (PV-013). Espelha a entidade
 /// do domínio sem vazar tipos internos.
 #[derive(Debug, Serialize)]
@@ -67,9 +144,9 @@ impl From<Media> for MediaDto {
 
 /// Lista as mídias catalogadas para a galeria (PV-013).
 #[tauri::command]
-pub fn list_media(database: State<'_, Arc<Database>>) -> Result<Vec<MediaDto>, String> {
+pub fn list_media(database: State<'_, Arc<Database>>) -> Result<Vec<MediaDto>, AppError> {
     let repository = SqliteMediaRepository::new(&database);
-    let media = repository.list().map_err(|error| error.to_string())?;
+    let media = repository.list().map_err(AppError::from)?;
     Ok(media.into_iter().map(MediaDto::from).collect())
 }
 
@@ -145,13 +222,13 @@ impl From<crate::domain::WatchedDirectory> for WatchedDirectoryDto {
 #[tauri::command]
 pub fn list_watched_directories(
     database: State<'_, Arc<Database>>,
-) -> Result<Vec<WatchedDirectoryDto>, String> {
+) -> Result<Vec<WatchedDirectoryDto>, AppError> {
     use crate::domain::WatchedDirectoryRepository;
     let repository =
         crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database);
     Ok(repository
         .list()
-        .map_err(|error| error.to_string())?
+        .map_err(AppError::from)?
         .into_iter()
         .map(WatchedDirectoryDto::from)
         .collect())
@@ -162,7 +239,7 @@ pub fn list_watched_directories(
 pub fn add_watched_directory(
     database: State<'_, Arc<Database>>,
     path: String,
-) -> Result<ImportSummaryDto, String> {
+) -> Result<ImportSummaryDto, AppError> {
     use crate::domain::WatchedDirectoryRepository;
     // PV-026: só diretório real, canonicalizado e fora da raiz do disco
     // pode virar escopo monitorado.
@@ -175,16 +252,19 @@ pub fn add_watched_directory(
             &canonical.to_string_lossy(),
             &crate::application::catalog::now_iso(),
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(AppError::from)?;
     Ok(crate::infrastructure::files::sync_watched_directory(&database, &directory).into())
 }
 
 #[tauri::command]
-pub fn remove_watched_directory(database: State<'_, Arc<Database>>, id: i64) -> Result<(), String> {
+pub fn remove_watched_directory(
+    database: State<'_, Arc<Database>>,
+    id: i64,
+) -> Result<(), AppError> {
     use crate::domain::WatchedDirectoryRepository;
     crate::infrastructure::repositories::SqliteWatchedDirectoryRepository::new(&database)
         .remove(id)
-        .map_err(|error| error.to_string())
+        .map_err(AppError::from)
 }
 
 /// Sincroniza agora todos os diretórios monitorados (PV-016).
@@ -271,14 +351,15 @@ pub async fn get_thumbnail(
     database: State<'_, Arc<Database>>,
     paths: State<'_, AppPaths>,
     media_id: i64,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, AppError> {
     let database = database.inner().clone();
     let cache_dir = paths.thumbnails_dir();
     let thumbnail = tauri::async_runtime::spawn_blocking(move || {
         crate::infrastructure::thumbnails::ensure_thumbnail(&database, &cache_dir, media_id)
     })
     .await
-    .map_err(|_| "falha ao gerar a miniatura".to_string())??;
+    .map_err(|_| AppError::internal("get_thumbnail"))?
+    .map_err(AppError::io)?;
     if let Some(path) = &thumbnail {
         // PV-026: só libera no asset protocol se o arquivo estiver
         // comprovadamente dentro do cache de miniaturas do app.
@@ -286,7 +367,7 @@ pub async fn get_thumbnail(
         if crate::infrastructure::access::is_within(path, &cache_dir) {
             let _ = app.asset_protocol_scope().allow_file(path);
         } else {
-            return Err("miniatura fora do cache autorizado".to_string());
+            return Err(AppError::validation("miniatura fora do cache autorizado"));
         }
     }
     Ok(thumbnail.map(|path| path.to_string_lossy().to_string()))
@@ -322,10 +403,12 @@ impl From<crate::domain::Album> for AlbumDto {
 fn validate_album(
     name: &str,
     description: &Option<String>,
-) -> Result<(String, Option<String>), String> {
+) -> Result<(String, Option<String>), AppError> {
     let name = name.trim().to_string();
     if name.is_empty() || name.chars().count() > 120 {
-        return Err("o nome do álbum deve ter de 1 a 120 caracteres".to_string());
+        return Err(AppError::validation(
+            "o nome do álbum deve ter de 1 a 120 caracteres",
+        ));
     }
     let description = description
         .as_deref()
@@ -336,22 +419,23 @@ fn validate_album(
         .as_deref()
         .is_some_and(|text| text.chars().count() > 500)
     {
-        return Err("a descrição deve ter no máximo 500 caracteres".to_string());
+        return Err(AppError::validation(
+            "a descrição deve ter no máximo 500 caracteres",
+        ));
     }
     Ok((name, description))
 }
 
-fn album_error(error: crate::domain::PersistenceError) -> String {
-    let message = error.to_string();
-    if message.contains("UNIQUE") {
-        "já existe um álbum com esse nome".to_string()
+fn album_error(error: crate::domain::PersistenceError) -> AppError {
+    if error.to_string().contains("UNIQUE") {
+        AppError::conflict("Já existe um álbum com esse nome.")
     } else {
-        message
+        AppError::from(error)
     }
 }
 
 #[tauri::command]
-pub fn list_albums(database: State<'_, Arc<Database>>) -> Result<Vec<AlbumDto>, String> {
+pub fn list_albums(database: State<'_, Arc<Database>>) -> Result<Vec<AlbumDto>, AppError> {
     use crate::domain::AlbumRepository;
     Ok(
         crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
@@ -368,7 +452,7 @@ pub fn create_album(
     database: State<'_, Arc<Database>>,
     name: String,
     description: Option<String>,
-) -> Result<AlbumDto, String> {
+) -> Result<AlbumDto, AppError> {
     use crate::domain::AlbumRepository;
     let (name, description) = validate_album(&name, &description)?;
     crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
@@ -387,7 +471,7 @@ pub fn update_album(
     id: i64,
     name: String,
     description: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), AppError> {
     use crate::domain::AlbumRepository;
     let (name, description) = validate_album(&name, &description)?;
     crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
@@ -401,7 +485,7 @@ pub fn update_album(
 }
 
 #[tauri::command]
-pub fn delete_album(database: State<'_, Arc<Database>>, id: i64) -> Result<(), String> {
+pub fn delete_album(database: State<'_, Arc<Database>>, id: i64) -> Result<(), AppError> {
     use crate::domain::AlbumRepository;
     crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
         .delete(id)
@@ -412,7 +496,7 @@ pub fn delete_album(database: State<'_, Arc<Database>>, id: i64) -> Result<(), S
 pub fn list_album_media(
     database: State<'_, Arc<Database>>,
     album_id: i64,
-) -> Result<Vec<MediaDto>, String> {
+) -> Result<Vec<MediaDto>, AppError> {
     use crate::domain::AlbumRepository;
     Ok(
         crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
@@ -429,7 +513,7 @@ pub fn add_media_to_album(
     database: State<'_, Arc<Database>>,
     album_id: i64,
     media_ids: Vec<i64>,
-) -> Result<(), String> {
+) -> Result<(), AppError> {
     use crate::domain::AlbumRepository;
     let repository = crate::infrastructure::repositories::SqliteAlbumRepository::new(&database);
     let now = crate::application::catalog::now_iso();
@@ -446,7 +530,7 @@ pub fn remove_media_from_album(
     database: State<'_, Arc<Database>>,
     album_id: i64,
     media_ids: Vec<i64>,
-) -> Result<(), String> {
+) -> Result<(), AppError> {
     use crate::domain::AlbumRepository;
     let repository = crate::infrastructure::repositories::SqliteAlbumRepository::new(&database);
     for media_id in media_ids {
@@ -478,25 +562,26 @@ impl From<crate::domain::Tag> for TagDto {
     }
 }
 
-fn validate_tag_name(name: &str) -> Result<String, String> {
+fn validate_tag_name(name: &str) -> Result<String, AppError> {
     let normalized = name.trim().to_lowercase();
     if normalized.is_empty() || normalized.chars().count() > 50 || normalized.contains(',') {
-        return Err("a tag deve ter de 1 a 50 caracteres, sem vírgula".to_string());
+        return Err(AppError::validation(
+            "a tag deve ter de 1 a 50 caracteres, sem vírgula",
+        ));
     }
     Ok(normalized)
 }
 
-fn tag_error(error: crate::domain::PersistenceError) -> String {
-    let message = error.to_string();
-    if message.contains("UNIQUE") {
-        "já existe uma tag com esse nome".to_string()
+fn tag_error(error: crate::domain::PersistenceError) -> AppError {
+    if error.to_string().contains("UNIQUE") {
+        AppError::conflict("Já existe uma tag com esse nome.")
     } else {
-        message
+        AppError::from(error)
     }
 }
 
 #[tauri::command]
-pub fn list_tags(database: State<'_, Arc<Database>>) -> Result<Vec<TagDto>, String> {
+pub fn list_tags(database: State<'_, Arc<Database>>) -> Result<Vec<TagDto>, AppError> {
     use crate::domain::TagRepository;
     Ok(
         crate::infrastructure::repositories::SqliteTagRepository::new(&database)
@@ -509,7 +594,7 @@ pub fn list_tags(database: State<'_, Arc<Database>>) -> Result<Vec<TagDto>, Stri
 }
 
 #[tauri::command]
-pub fn create_tag(database: State<'_, Arc<Database>>, name: String) -> Result<TagDto, String> {
+pub fn create_tag(database: State<'_, Arc<Database>>, name: String) -> Result<TagDto, AppError> {
     use crate::domain::TagRepository;
     let name = validate_tag_name(&name)?;
     crate::infrastructure::repositories::SqliteTagRepository::new(&database)
@@ -519,7 +604,11 @@ pub fn create_tag(database: State<'_, Arc<Database>>, name: String) -> Result<Ta
 }
 
 #[tauri::command]
-pub fn rename_tag(database: State<'_, Arc<Database>>, id: i64, name: String) -> Result<(), String> {
+pub fn rename_tag(
+    database: State<'_, Arc<Database>>,
+    id: i64,
+    name: String,
+) -> Result<(), AppError> {
     use crate::domain::TagRepository;
     let name = validate_tag_name(&name)?;
     crate::infrastructure::repositories::SqliteTagRepository::new(&database)
@@ -528,7 +617,7 @@ pub fn rename_tag(database: State<'_, Arc<Database>>, id: i64, name: String) -> 
 }
 
 #[tauri::command]
-pub fn delete_tag(database: State<'_, Arc<Database>>, id: i64) -> Result<(), String> {
+pub fn delete_tag(database: State<'_, Arc<Database>>, id: i64) -> Result<(), AppError> {
     use crate::domain::TagRepository;
     crate::infrastructure::repositories::SqliteTagRepository::new(&database)
         .delete(id)
@@ -541,7 +630,7 @@ pub fn tag_media(
     database: State<'_, Arc<Database>>,
     media_ids: Vec<i64>,
     name: String,
-) -> Result<TagDto, String> {
+) -> Result<TagDto, AppError> {
     use crate::domain::TagRepository;
     let name = validate_tag_name(&name)?;
     let repository = crate::infrastructure::repositories::SqliteTagRepository::new(&database);
@@ -559,7 +648,7 @@ pub fn untag_media(
     database: State<'_, Arc<Database>>,
     media_id: i64,
     name: String,
-) -> Result<(), String> {
+) -> Result<(), AppError> {
     use crate::domain::TagRepository;
     let name = validate_tag_name(&name)?;
     let repository = crate::infrastructure::repositories::SqliteTagRepository::new(&database);
@@ -580,7 +669,7 @@ pub fn untag_media(
 pub fn list_media_by_tag(
     database: State<'_, Arc<Database>>,
     tag_id: i64,
-) -> Result<Vec<MediaDto>, String> {
+) -> Result<Vec<MediaDto>, AppError> {
     use crate::domain::TagRepository;
     Ok(
         crate::infrastructure::repositories::SqliteTagRepository::new(&database)
@@ -598,28 +687,26 @@ pub fn set_favorite(
     database: State<'_, Arc<Database>>,
     media_id: i64,
     favorite: bool,
-) -> Result<(), String> {
+) -> Result<(), AppError> {
     use crate::domain::FavoriteRepository;
     let repository = crate::infrastructure::repositories::SqliteFavoriteRepository::new(&database);
     if favorite {
         repository
             .add(media_id, &crate::application::catalog::now_iso())
-            .map_err(|error| error.to_string())
+            .map_err(AppError::from)
     } else {
-        repository
-            .remove(media_id)
-            .map_err(|error| error.to_string())
+        repository.remove(media_id).map_err(AppError::from)
     }
 }
 
 /// Coleção de favoritos, mais recentes primeiro (PV-022).
 #[tauri::command]
-pub fn list_favorites(database: State<'_, Arc<Database>>) -> Result<Vec<MediaDto>, String> {
+pub fn list_favorites(database: State<'_, Arc<Database>>) -> Result<Vec<MediaDto>, AppError> {
     use crate::domain::FavoriteRepository;
     Ok(
         crate::infrastructure::repositories::SqliteFavoriteRepository::new(&database)
             .list()
-            .map_err(|error| error.to_string())?
+            .map_err(AppError::from)?
             .into_iter()
             .map(MediaDto::from)
             .collect(),
@@ -645,12 +732,12 @@ pub struct MediaFilterDto {
 pub fn search_media(
     database: State<'_, Arc<Database>>,
     filter: MediaFilterDto,
-) -> Result<Vec<MediaDto>, String> {
+) -> Result<Vec<MediaDto>, AppError> {
     let media_type = match filter.media_type.as_deref() {
         None | Some("") => None,
         Some("photo") => Some(MediaType::Photo),
         Some("video") => Some(MediaType::Video),
-        Some(_) => return Err("tipo de mídia inválido".to_string()),
+        Some(_) => return Err(AppError::validation("tipo de mídia inválido")),
     };
     let valid_date = |value: &Option<String>| {
         value.as_deref().is_none_or(|date| {
@@ -665,7 +752,7 @@ pub fn search_media(
         })
     };
     if !valid_date(&filter.date_from) || !valid_date(&filter.date_to) {
-        return Err("data inválida; use AAAA-MM-DD".to_string());
+        return Err(AppError::validation("data inválida; use AAAA-MM-DD"));
     }
     let repository = SqliteMediaRepository::new(&database);
     Ok(repository
@@ -679,7 +766,7 @@ pub fn search_media(
             favorites_only: filter.favorites_only,
             missing_only: filter.missing_only,
         })
-        .map_err(|error| error.to_string())?
+        .map_err(AppError::from)?
         .into_iter()
         .map(MediaDto::from)
         .collect())
@@ -693,13 +780,15 @@ pub fn authorize_media(
     app: AppHandle,
     database: State<'_, Arc<Database>>,
     media_id: i64,
-) -> Result<String, String> {
+) -> Result<String, AppError> {
     let media = SqliteMediaRepository::new(&database)
         .get_by_id(media_id)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "mídia não encontrada no catálogo".to_string())?;
+        .map_err(AppError::from)?
+        .ok_or_else(|| AppError::not_found("Mídia não encontrada no catálogo."))?;
     if media.missing_at.is_some() {
-        return Err("arquivo não encontrado ou inacessível".to_string());
+        return Err(AppError::validation(
+            "arquivo não encontrado ou inacessível",
+        ));
     }
     // PV-026: canonicaliza o caminho catalogado e reconfere a extensão
     // suportada antes de liberar exatamente esse arquivo no asset
@@ -707,10 +796,10 @@ pub fn authorize_media(
     let canonical =
         crate::infrastructure::access::canonical_file(std::path::Path::new(&media.path))?;
     if crate::application::catalog::media_type_for_path(&canonical).is_none() {
-        return Err("formato não suportado".to_string());
+        return Err(AppError::validation("formato não suportado"));
     }
     app.asset_protocol_scope()
         .allow_file(&canonical)
-        .map_err(|_| "não foi possível autorizar a leitura do arquivo".to_string())?;
+        .map_err(|_| AppError::io("Não foi possível autorizar a leitura do arquivo."))?;
     Ok(canonical.to_string_lossy().to_string())
 }

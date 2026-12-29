@@ -1,3 +1,4 @@
+import { errorMessage } from "../../services/errors";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -42,9 +43,7 @@ export default function Albums() {
       setError(null);
     } catch (loadError) {
       setError(
-        loadError instanceof Error
-          ? loadError.message
-          : "Falha ao listar álbuns.",
+        errorMessage(loadError, "Falha ao listar álbuns."),
       );
     }
   }, []);
@@ -56,9 +55,7 @@ export default function Albums() {
     } catch (loadError) {
       toast(
         "error",
-        loadError instanceof Error
-          ? loadError.message
-          : "Falha ao abrir o álbum.",
+        errorMessage(loadError, "Falha ao abrir o álbum."),
       );
       setAlbumMedia([]);
     }
@@ -73,9 +70,7 @@ export default function Albums() {
       .catch((loadError: unknown) => {
         if (!cancelled) {
           setError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Falha ao listar álbuns.",
+            errorMessage(loadError, "Falha ao listar álbuns."),
           );
         }
       });
@@ -94,9 +89,7 @@ export default function Albums() {
       } catch (actionError) {
         toast(
           "error",
-          actionError instanceof Error
-            ? actionError.message
-            : "Operação falhou.",
+          errorMessage(actionError, "Operação falhou."),
         );
       } finally {
         setBusy(false);

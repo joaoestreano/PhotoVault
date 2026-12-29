@@ -57,12 +57,12 @@ pub fn import_one(repository: &SqliteMediaRepository<'_>, path: &Path) -> Result
 
     if let Some(existing) = repository
         .get_by_path(&path_string)
-        .map_err(|error| error.to_string())?
+        .map_err(|_| "não foi possível registrar no catálogo".to_string())?
     {
         if existing.missing_at.is_some() {
             repository
                 .clear_missing(existing.id)
-                .map_err(|error| error.to_string())?;
+                .map_err(|_| "não foi possível registrar no catálogo".to_string())?;
         }
         return Ok(false);
     }
@@ -89,7 +89,7 @@ pub fn import_one(repository: &SqliteMediaRepository<'_>, path: &Path) -> Result
             camera_make: image.camera_make,
             camera_model: image.camera_model,
         })
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| "não foi possível registrar no catálogo".to_string())?;
     Ok(true)
 }
 
@@ -134,10 +134,10 @@ pub fn scan_directory(root: &Path) -> ScanResult {
     while let Some(dir) = stack.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
-            Err(error) => {
+            Err(_error) => {
                 result.errors.push(ImportError {
                     path: dir.to_string_lossy().to_string(),
-                    message: format!("diretório inacessível: {error}"),
+                    message: "diretório inacessível".to_string(),
                 });
                 continue;
             }
@@ -146,10 +146,10 @@ pub fn scan_directory(root: &Path) -> ScanResult {
         for entry in entries {
             let entry = match entry {
                 Ok(entry) => entry,
-                Err(error) => {
+                Err(_error) => {
                     result.errors.push(ImportError {
                         path: dir.to_string_lossy().to_string(),
-                        message: format!("entrada inacessível: {error}"),
+                        message: "entrada inacessível".to_string(),
                     });
                     continue;
                 }
@@ -170,9 +170,9 @@ pub fn scan_directory(root: &Path) -> ScanResult {
                     }
                 }
                 Ok(_) => {}
-                Err(error) => result.errors.push(ImportError {
+                Err(_error) => result.errors.push(ImportError {
                     path: path.to_string_lossy().to_string(),
-                    message: format!("arquivo inacessível: {error}"),
+                    message: "arquivo inacessível".to_string(),
                 }),
             }
         }
@@ -416,16 +416,16 @@ pub fn find_duplicates(
         }
         match super::hash::sha256_file_hex(Path::new(&media.path)) {
             Ok(hash) => {
-                if let Err(error) = repository.update_hash(media.id, &hash) {
+                if let Err(_error) = repository.update_hash(media.id, &hash) {
                     errors.push(ImportError {
                         path: media.path.clone(),
-                        message: error.to_string(),
+                        message: "não foi possível atualizar o catálogo".to_string(),
                     });
                 }
             }
-            Err(error) => errors.push(ImportError {
+            Err(_error) => errors.push(ImportError {
                 path: media.path.clone(),
-                message: format!("não foi possível ler o arquivo: {error}"),
+                message: "não foi possível ler o arquivo".to_string(),
             }),
         }
     }
@@ -490,9 +490,9 @@ pub fn refresh_metadata(database: &Database) -> ImportSummary {
             image.camera_model.as_deref(),
         ) {
             Ok(()) => summary.imported += 1,
-            Err(error) => summary.errors.push(ImportError {
+            Err(_error) => summary.errors.push(ImportError {
                 path: media.path.clone(),
-                message: error.to_string(),
+                message: "não foi possível atualizar o catálogo".to_string(),
             }),
         }
     }

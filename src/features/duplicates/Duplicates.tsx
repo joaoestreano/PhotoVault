@@ -1,3 +1,4 @@
+import { errorMessage } from "../../services/errors";
 import { useCallback, useState } from "react";
 import { Alert, Button, EmptyState, LoadingState } from "../../components";
 import { findDuplicates } from "../../services/catalog";
@@ -21,7 +22,7 @@ export default function Duplicates() {
     } catch (error) {
       setState({
         status: "error",
-        message: error instanceof Error ? error.message : "Falha na análise.",
+        message: errorMessage(error, "Falha na análise."),
       });
     }
   }, []);

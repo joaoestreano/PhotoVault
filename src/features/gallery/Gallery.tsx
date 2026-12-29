@@ -1,3 +1,4 @@
+import { errorMessage } from "../../services/errors";
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -71,7 +72,7 @@ export default function Gallery({
       setState({
         status: "error",
         message:
-          error instanceof Error ? error.message : "Falha ao listar mídias.",
+          errorMessage(error, "Falha ao listar mídias."),
       });
     }
   }, [filter]);
@@ -101,9 +102,7 @@ export default function Gallery({
       } catch (error) {
         toast(
           "error",
-          error instanceof Error
-            ? `Falha na importação: ${error.message}`
-            : "Falha na importação.",
+          `Falha na importação: ${errorMessage(error, "tente novamente.")}`,
         );
       } finally {
         setImporting(false);
@@ -143,9 +142,7 @@ export default function Gallery({
           setState({
             status: "error",
             message:
-              error instanceof Error
-                ? error.message
-                : "Falha ao listar mídias.",
+              errorMessage(error, "Falha ao listar mídias."),
           });
         }
       });
@@ -174,7 +171,7 @@ export default function Gallery({
       } catch (error) {
         toast(
           "error",
-          error instanceof Error ? error.message : "Falha ao listar álbuns.",
+          errorMessage(error, "Falha ao listar álbuns."),
         );
       }
     },
@@ -226,9 +223,7 @@ export default function Gallery({
                     .catch((error: unknown) =>
                       toast(
                         "error",
-                        error instanceof Error
-                          ? error.message
-                          : "Falha ao adicionar ao álbum.",
+                        errorMessage(error, "Falha ao adicionar ao álbum."),
                       ),
                     );
                 }}

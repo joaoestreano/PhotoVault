@@ -1,3 +1,4 @@
+import { errorMessage } from "../../services/errors";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -38,7 +39,7 @@ export default function Tags() {
       setError(null);
     } catch (loadError) {
       setError(
-        loadError instanceof Error ? loadError.message : "Falha ao listar tags.",
+        errorMessage(loadError, "Falha ao listar tags."),
       );
     }
   }, []);
@@ -52,9 +53,7 @@ export default function Tags() {
       .catch((loadError: unknown) => {
         if (!cancelled) {
           setError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Falha ao listar tags.",
+            errorMessage(loadError, "Falha ao listar tags."),
           );
         }
       });
@@ -72,9 +71,7 @@ export default function Tags() {
       } catch (actionError) {
         toast(
           "error",
-          actionError instanceof Error
-            ? actionError.message
-            : "Operação falhou.",
+          errorMessage(actionError, "Operação falhou."),
         );
       } finally {
         setBusy(false);
@@ -92,9 +89,7 @@ export default function Tags() {
       } catch (loadError) {
         toast(
           "error",
-          loadError instanceof Error
-            ? loadError.message
-            : "Falha ao filtrar por tag.",
+          errorMessage(loadError, "Falha ao filtrar por tag."),
         );
         setTagMedia([]);
       }

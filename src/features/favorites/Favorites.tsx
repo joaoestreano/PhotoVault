@@ -1,3 +1,4 @@
+import { errorMessage } from "../../services/errors";
 import { useEffect, useState } from "react";
 import { Alert, EmptyState, LoadingState } from "../../components";
 import { listFavorites } from "../../services/catalog";
@@ -18,9 +19,7 @@ export default function Favorites() {
       .catch((loadError: unknown) => {
         if (!cancelled) {
           setError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Falha ao listar favoritos.",
+            errorMessage(loadError, "Falha ao listar favoritos."),
           );
         }
       });

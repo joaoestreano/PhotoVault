@@ -1,3 +1,4 @@
+import { errorMessage } from "../../services/errors";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, LoadingState } from "../../components";
 import { getMediaSrc } from "../../services/catalog";
@@ -50,9 +51,7 @@ export default function VideoPlayer({ media }: { media: Media }) {
       .catch((loadError: unknown) => {
         if (!cancelled) {
           setError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Não foi possível abrir o vídeo.",
+            errorMessage(loadError, "Não foi possível abrir o vídeo."),
           );
         }
       });

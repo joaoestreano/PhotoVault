@@ -36,6 +36,13 @@ pub fn run() {
 
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            // Log local de diagnóstico (PV-027), sem caminhos completos.
+            infrastructure::logging::init(data_dir.join("logs").join("photovault.log"));
+            infrastructure::logging::log_event(
+                infrastructure::logging::Level::Info,
+                "startup",
+                "aplicativo iniciado",
+            );
             let database =
                 infrastructure::database::Database::open(&data_dir.join("photovault.db"))
                     .map_err(|error| error.to_string())?;
