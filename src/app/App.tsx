@@ -4,6 +4,7 @@ import { SECTIONS, type SectionId } from "./sections";
 import { Button, EmptyState, Modal } from "../components";
 import Gallery from "../features/gallery/Gallery";
 import WatchedFolders from "../features/settings/WatchedFolders";
+import BackupPanel from "../features/settings/BackupPanel";
 import Duplicates from "../features/duplicates/Duplicates";
 import Albums from "../features/albums/Albums";
 import Tags from "../features/tags/Tags";
@@ -44,7 +45,10 @@ export default function App() {
           ) : section.id === "duplicados" ? (
             <Duplicates />
           ) : section.id === "configuracoes" ? (
-            <WatchedFolders />
+            <>
+              <WatchedFolders />
+              <BackupPanel />
+            </>
           ) : (
             <EmptyState
               icon={section.icon}

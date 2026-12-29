@@ -81,3 +81,16 @@ export interface MediaPage {
   limit: number;
   offset: number;
 }
+
+export interface BackupInfo {
+  path: string;
+  createdAt: string;
+  schemaVersion: number;
+  databaseBytes: number;
+  sha256: string;
+}
+
+export interface RestoreInfo {
+  backup: BackupInfo;
+  safetyBackupPath: string;
+}

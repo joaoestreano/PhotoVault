@@ -88,7 +88,9 @@ pub fn run() {
             commands::list_favorites,
             commands::search_media,
             commands::search_media_page,
-            commands::authorize_media
+            commands::authorize_media,
+            commands::export_backup,
+            commands::restore_backup
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

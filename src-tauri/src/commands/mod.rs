@@ -937,3 +937,78 @@ pub fn authorize_media(
         .map_err(|_| AppError::io("Não foi possível autorizar a leitura do arquivo."))?;
     Ok(canonical.to_string_lossy().to_string())
 }
+
+/// Backup exportado exposto ao frontend (PV-029).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupInfoDto {
+    pub path: String,
+    pub created_at: String,
+    pub schema_version: i64,
+    pub database_bytes: i64,
+    pub sha256: String,
+}
+
+impl From<crate::infrastructure::backup::BackupInfo> for BackupInfoDto {
+    fn from(info: crate::infrastructure::backup::BackupInfo) -> Self {
+        Self {
+            path: info.path,
+            created_at: info.created_at,
+            schema_version: info.schema_version,
+            database_bytes: info.database_bytes,
+            sha256: info.sha256,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreInfoDto {
+    pub backup: BackupInfoDto,
+    pub safety_backup_path: String,
+}
+
+/// Exporta o catálogo para o destino escolhido no seletor nativo
+/// (PV-029). O destino é validado no backend.
+#[tauri::command]
+pub async fn export_backup(
+    database: State<'_, Arc<Database>>,
+    path: String,
+) -> Result<BackupInfoDto, AppError> {
+    let database = database.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::infrastructure::backup::export_backup(&database, std::path::Path::new(&path))
+            .map(BackupInfoDto::from)
+            .map_err(AppError::io)
+    })
+    .await
+    .map_err(|_| AppError::internal("export_backup"))?
+}
+
+/// Restaura o catálogo de um `.pvbackup` (PV-029). A interface pede
+/// confirmação explícita antes; o backend grava um backup de segurança
+/// do estado atual e só troca o conteúdo após validar integridade e
+/// SHA-256 do arquivo.
+#[tauri::command]
+pub async fn restore_backup(
+    database: State<'_, Arc<Database>>,
+    paths: State<'_, AppPaths>,
+    path: String,
+) -> Result<RestoreInfoDto, AppError> {
+    let database = database.inner().clone();
+    let safety_dir = paths.data_dir.join("backups");
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::infrastructure::backup::restore_backup(
+            &database,
+            std::path::Path::new(&path),
+            &safety_dir,
+        )
+        .map(|info| RestoreInfoDto {
+            backup: BackupInfoDto::from(info.backup),
+            safety_backup_path: info.safety_backup_path,
+        })
+        .map_err(AppError::io)
+    })
+    .await
+    .map_err(|_| AppError::internal("restore_backup"))?
+}

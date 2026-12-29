@@ -7,7 +7,7 @@ export function listMedia(): Promise<Media[]> {
   return invoke<Media[]>("list_media");
 }
 
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type { ImportSummary } from "../types/media";
 
 export const PHOTO_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp", "bmp"];
@@ -190,4 +190,34 @@ export function searchMediaPage(
   offset: number,
 ): Promise<MediaPage> {
   return invoke<MediaPage>("search_media_page", { filter, limit, offset });
+}
+
+import type { BackupInfo, RestoreInfo } from "../types/media";
+
+/** Seletor nativo de destino do backup (PV-029). */
+export async function pickBackupDestination(): Promise<string | null> {
+  const selected = await save({
+    title: "Criar backup do catálogo",
+    defaultPath: "photovault-backup.pvbackup",
+    filters: [{ name: "Backup do PhotoVault", extensions: ["pvbackup"] }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+/** Seletor nativo do arquivo de backup a restaurar (PV-029). */
+export async function pickBackupFile(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    title: "Restaurar backup do catálogo",
+    filters: [{ name: "Backup do PhotoVault", extensions: ["pvbackup"] }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export function exportBackup(path: string): Promise<BackupInfo> {
+  return invoke<BackupInfo>("export_backup", { path });
+}
+
+export function restoreBackup(path: string): Promise<RestoreInfo> {
+  return invoke<RestoreInfo>("restore_backup", { path });
 }

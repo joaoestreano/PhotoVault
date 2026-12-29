@@ -89,7 +89,7 @@ fn configure(connection: &Connection) -> PersistenceResult<()> {
         .map_err(infrastructure_error)
 }
 
-fn migrate(connection: &Connection) -> PersistenceResult<()> {
+pub(crate) fn migrate(connection: &Connection) -> PersistenceResult<()> {
     connection
         .execute_batch(
             "CREATE TABLE IF NOT EXISTS schema_migrations (
