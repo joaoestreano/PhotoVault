@@ -172,3 +172,36 @@
   color: #fbbf24;
   border-color: #fbbf24;
 }
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius);
+  background: var(--pv-surface);
+}
+
+.filter-bar__query {
+  flex: 1 1 220px;
+}
+
+.filter-bar__date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pv-text-muted);
+  font-size: 0.875rem;
+}
+
+.filter-bar__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pv-text-muted);
+  font-size: 0.875rem;
+  cursor: pointer;
+}

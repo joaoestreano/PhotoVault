@@ -616,3 +616,62 @@ pub fn list_favorites(database: State<'_, Arc<Database>>) -> Result<Vec<MediaDto
             .collect(),
     )
 }
+
+/// Filtros de pesquisa vindos do frontend (PV-023).
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaFilterDto {
+    pub query: Option<String>,
+    pub media_type: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub tag: Option<String>,
+    pub camera: Option<String>,
+    pub favorites_only: bool,
+    pub missing_only: bool,
+}
+
+/// Pesquisa com filtros combináveis (PV-023).
+#[tauri::command]
+pub fn search_media(
+    database: State<'_, Arc<Database>>,
+    filter: MediaFilterDto,
+) -> Result<Vec<MediaDto>, String> {
+    let media_type = match filter.media_type.as_deref() {
+        None | Some("") => None,
+        Some("photo") => Some(MediaType::Photo),
+        Some("video") => Some(MediaType::Video),
+        Some(_) => return Err("tipo de mídia inválido".to_string()),
+    };
+    let valid_date = |value: &Option<String>| {
+        value.as_deref().is_none_or(|date| {
+            date.len() == 10
+                && date.chars().enumerate().all(|(index, ch)| {
+                    if index == 4 || index == 7 {
+                        ch == '-'
+                    } else {
+                        ch.is_ascii_digit()
+                    }
+                })
+        })
+    };
+    if !valid_date(&filter.date_from) || !valid_date(&filter.date_to) {
+        return Err("data inválida; use AAAA-MM-DD".to_string());
+    }
+    let repository = SqliteMediaRepository::new(&database);
+    Ok(repository
+        .search(&crate::domain::MediaFilter {
+            query: filter.query,
+            media_type,
+            date_from: filter.date_from,
+            date_to: filter.date_to,
+            tag: filter.tag,
+            camera: filter.camera,
+            favorites_only: filter.favorites_only,
+            missing_only: filter.missing_only,
+        })
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .map(MediaDto::from)
+        .collect())
+}

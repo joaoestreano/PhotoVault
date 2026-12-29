@@ -17,8 +17,9 @@ import {
   pickDirectory,
   pickFiles,
   refreshMetadata,
+  searchMedia,
 } from "../../services/catalog";
-import type { Album, ImportSummary, Media } from "../../types/media";
+import type { Album, ImportSummary, Media, MediaFilter } from "../../types/media";
 import MediaGrid from "./MediaGrid";
 import TagEditor from "../tags/TagEditor";
 import "../../styles/tags.css";
@@ -39,12 +40,33 @@ export default function Gallery({
   const [importResult, setImportResult] = useState<ImportSummary | null>(null);
   const [albumPicker, setAlbumPicker] = useState<Media[] | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
-  const [tagFilter, setTagFilter] = useState("");
+  const [filter, setFilter] = useState<MediaFilter>({
+    query: null,
+    mediaType: null,
+    dateFrom: null,
+    dateTo: null,
+    tag: null,
+    camera: null,
+    favoritesOnly: false,
+    missingOnly: false,
+  });
+  const [allTags, setAllTags] = useState<string[]>([]);
+  const filtersActive =
+    Boolean(filter.query || filter.mediaType || filter.dateFrom || filter.dateTo || filter.tag || filter.camera) ||
+    filter.favoritesOnly ||
+    filter.missingOnly;
   const toast = useToast();
 
   const load = useCallback(async () => {
     try {
-      setState({ status: "ready", media: await listMedia() });
+      const [media, catalog] = await Promise.all([
+        searchMedia(filter),
+        listMedia(),
+      ]);
+      setAllTags(
+        [...new Set(catalog.flatMap((item) => item.tags ?? []))].sort(),
+      );
+      setState({ status: "ready", media });
     } catch (error) {
       setState({
         status: "error",
@@ -52,7 +74,12 @@ export default function Gallery({
           error instanceof Error ? error.message : "Falha ao listar mídias.",
       });
     }
-  }, []);
+  }, [filter]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 250);
+    return () => window.clearTimeout(timer);
+  }, [load]);
 
   const runImport = useCallback(
     async (action: () => Promise<ImportSummary | null>) => {
@@ -247,7 +274,7 @@ export default function Gallery({
     );
   }
 
-  if (state.media.length === 0) {
+  if (state.media.length === 0 && !filtersActive) {
     return (
       <>
         {importModal}
@@ -269,12 +296,152 @@ export default function Gallery({
     <div className="gallery">
       {importModal}
       {albumModal}
+      <div className="filter-bar" role="search">
+        <input
+          className="pv-input filter-bar__query"
+          type="search"
+          placeholder="Pesquisar por nome ou caminho…"
+          aria-label="Pesquisar por nome"
+          value={filter.query ?? ""}
+          onChange={(event) =>
+            setFilter((current) => ({
+              ...current,
+              query: event.target.value || null,
+            }))
+          }
+        />
+        <select
+          className="tag-filter"
+          aria-label="Tipo de mídia"
+          value={filter.mediaType ?? ""}
+          onChange={(event) =>
+            setFilter((current) => ({
+              ...current,
+              mediaType:
+                event.target.value === "photo" || event.target.value === "video"
+                  ? event.target.value
+                  : null,
+            }))
+          }
+        >
+          <option value="">Fotos e vídeos</option>
+          <option value="photo">Só fotos</option>
+          <option value="video">Só vídeos</option>
+        </select>
+        <label className="filter-bar__date">
+          De
+          <input
+            className="pv-input"
+            type="date"
+            value={filter.dateFrom ?? ""}
+            onChange={(event) =>
+              setFilter((current) => ({
+                ...current,
+                dateFrom: event.target.value || null,
+              }))
+            }
+          />
+        </label>
+        <label className="filter-bar__date">
+          Até
+          <input
+            className="pv-input"
+            type="date"
+            value={filter.dateTo ?? ""}
+            onChange={(event) =>
+              setFilter((current) => ({
+                ...current,
+                dateTo: event.target.value || null,
+              }))
+            }
+          />
+        </label>
+        <select
+          className="tag-filter"
+          aria-label="Filtrar por tag"
+          value={filter.tag ?? ""}
+          onChange={(event) =>
+            setFilter((current) => ({
+              ...current,
+              tag: event.target.value || null,
+            }))
+          }
+        >
+          <option value="">Todas as tags</option>
+          {allTags.map((tag) => (
+            <option key={tag} value={tag}>
+              #{tag}
+            </option>
+          ))}
+        </select>
+        <input
+          className="pv-input"
+          type="search"
+          placeholder="Câmera (ex.: Canon)"
+          aria-label="Filtrar por câmera"
+          value={filter.camera ?? ""}
+          onChange={(event) =>
+            setFilter((current) => ({
+              ...current,
+              camera: event.target.value || null,
+            }))
+          }
+        />
+        <label className="filter-bar__check">
+          <input
+            type="checkbox"
+            checked={filter.favoritesOnly}
+            onChange={(event) =>
+              setFilter((current) => ({
+                ...current,
+                favoritesOnly: event.target.checked,
+              }))
+            }
+          />
+          Favoritos
+        </label>
+        <label className="filter-bar__check">
+          <input
+            type="checkbox"
+            checked={filter.missingOnly}
+            onChange={(event) =>
+              setFilter((current) => ({
+                ...current,
+                missingOnly: event.target.checked,
+              }))
+            }
+          />
+          Ausentes
+        </label>
+        {filtersActive ? (
+          <Button
+            variant="ghost"
+            onClick={() =>
+              setFilter({
+                query: null,
+                mediaType: null,
+                dateFrom: null,
+                dateTo: null,
+                tag: null,
+                camera: null,
+                favoritesOnly: false,
+                missingOnly: false,
+              })
+            }
+          >
+            Limpar filtros
+          </Button>
+        ) : null}
+      </div>
+      {state.media.length === 0 ? (
+        <EmptyState
+          icon="⌕"
+          title="Nenhum resultado para esses filtros"
+          description="Ajuste ou limpe os filtros para ver mais mídias."
+        />
+      ) : (
       <MediaGrid
-        media={
-          tagFilter
-            ? state.media.filter((item) => (item.tags ?? []).includes(tagFilter))
-            : state.media
-        }
+        media={state.media}
         detailActions={(media) => (
           <TagEditor media={media} onChanged={() => void load()} />
         )}
@@ -297,21 +464,6 @@ export default function Gallery({
             >
               Adicionar a álbum
             </Button>
-            <select
-              className="tag-filter"
-              aria-label="Filtrar por tag"
-              value={tagFilter}
-              onChange={(event) => setTagFilter(event.target.value)}
-            >
-              <option value="">Todas as tags</option>
-              {[...new Set(state.media.flatMap((item) => item.tags ?? []))]
-                .sort()
-                .map((tag) => (
-                  <option key={tag} value={tag}>
-                    #{tag}
-                  </option>
-                ))}
-            </select>
             <Button
               variant="ghost"
               loading={importing}
@@ -339,6 +491,7 @@ export default function Gallery({
           </>
         )}
       />
+      )}
     </div>
   );
 }

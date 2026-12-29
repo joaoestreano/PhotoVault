@@ -170,3 +170,9 @@ export function setFavorite(mediaId: number, favorite: boolean): Promise<void> {
 export function listFavorites(): Promise<Media[]> {
   return invoke<Media[]>("list_favorites");
 }
+
+import type { MediaFilter } from "../types/media";
+
+export function searchMedia(filter: MediaFilter): Promise<Media[]> {
+  return invoke<Media[]>("search_media", { filter });
+}

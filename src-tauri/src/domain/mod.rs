@@ -129,11 +129,29 @@ pub struct Collection {
     pub updated_at: String,
 }
 
+/// Filtros combináveis de pesquisa (PV-023). Todos os campos são
+/// opcionais e combinam com AND.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MediaFilter {
+    /// Texto no nome do arquivo ou no caminho.
+    pub query: Option<String>,
+    pub media_type: Option<MediaType>,
+    /// Data inicial `AAAA-MM-DD` (captura, ou importação sem EXIF).
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub tag: Option<String>,
+    /// Texto em fabricante/modelo da câmera.
+    pub camera: Option<String>,
+    pub favorites_only: bool,
+    pub missing_only: bool,
+}
+
 pub trait MediaRepository {
     fn insert(&self, media: &NewMedia) -> PersistenceResult<Media>;
     fn get_by_id(&self, id: i64) -> PersistenceResult<Option<Media>>;
     fn get_by_path(&self, path: &str) -> PersistenceResult<Option<Media>>;
     fn list(&self) -> PersistenceResult<Vec<Media>>;
+    fn search(&self, filter: &MediaFilter) -> PersistenceResult<Vec<Media>>;
     /// Marca o arquivo como ausente sem apagar o registro.
     fn mark_missing(&self, id: i64, missing_at: &str) -> PersistenceResult<()>;
     /// Persiste o SHA-256 do conteúdo (PV-017).
@@ -191,6 +209,7 @@ pub trait FavoriteRepository {
     fn remove(&self, media_id: i64) -> PersistenceResult<()>;
     fn is_favorite(&self, media_id: i64) -> PersistenceResult<bool>;
     fn list(&self) -> PersistenceResult<Vec<Media>>;
+    fn search(&self, filter: &MediaFilter) -> PersistenceResult<Vec<Media>>;
 }
 
 pub trait CollectionRepository {

@@ -5,8 +5,8 @@ use rusqlite::{Row, params};
 
 use crate::domain::{
     Album, AlbumRepository, Collection, CollectionRepository, FavoriteRepository, Media,
-    MediaRepository, MediaType, NewMedia, PersistenceError, PersistenceResult, SettingsRepository,
-    Tag, TagRepository,
+    MediaFilter, MediaRepository, MediaType, NewMedia, PersistenceError, PersistenceResult,
+    SettingsRepository, Tag, TagRepository,
 };
 
 use super::database::{Database, infrastructure_error};
@@ -142,6 +142,96 @@ impl MediaRepository for SqliteMediaRepository<'_> {
             .map_err(infrastructure_error)?;
         let rows = statement
             .query_map([], media_from_row)
+            .map_err(infrastructure_error)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(infrastructure_error)
+    }
+
+    fn search(&self, filter: &MediaFilter) -> PersistenceResult<Vec<Media>> {
+        let mut clauses: Vec<String> = Vec::new();
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+        let like = |text: &str| {
+            format!(
+                "%{}%",
+                text.replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            )
+        };
+        if let Some(query) = filter
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|q| !q.is_empty())
+        {
+            clauses.push(
+                "(media.file_name LIKE ? ESCAPE '\\' COLLATE NOCASE \
+                  OR media.path LIKE ? ESCAPE '\\' COLLATE NOCASE)"
+                    .to_string(),
+            );
+            values.push(like(query).into());
+            values.push(like(query).into());
+        }
+        if let Some(media_type) = filter.media_type {
+            clauses.push("media.media_type = ?".to_string());
+            values.push(media_type.as_str().to_string().into());
+        }
+        if let Some(date_from) = &filter.date_from {
+            clauses.push("substr(COALESCE(media.taken_at, media.imported_at), 1, 10) >= ?".into());
+            values.push(date_from.clone().into());
+        }
+        if let Some(date_to) = &filter.date_to {
+            clauses.push("substr(COALESCE(media.taken_at, media.imported_at), 1, 10) <= ?".into());
+            values.push(date_to.clone().into());
+        }
+        if let Some(tag) = filter
+            .tag
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            clauses.push(
+                "EXISTS(SELECT 1 FROM media_tag JOIN tag ON tag.id = media_tag.tag_id \
+                 WHERE media_tag.media_id = media.id AND tag.name = ? COLLATE NOCASE)"
+                    .to_string(),
+            );
+            values.push(tag.to_lowercase().into());
+        }
+        if let Some(camera) = filter
+            .camera
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+        {
+            clauses.push(
+                "(media.camera_make LIKE ? ESCAPE '\\' COLLATE NOCASE \
+                  OR media.camera_model LIKE ? ESCAPE '\\' COLLATE NOCASE)"
+                    .to_string(),
+            );
+            values.push(like(camera).into());
+            values.push(like(camera).into());
+        }
+        if filter.favorites_only {
+            clauses
+                .push("EXISTS(SELECT 1 FROM favorite WHERE favorite.media_id = media.id)".into());
+        }
+        if filter.missing_only {
+            clauses.push("media.missing_at IS NOT NULL".into());
+        }
+        let where_clause = if clauses.is_empty() {
+            String::new()
+        } else {
+            format!(" WHERE {}", clauses.join(" AND "))
+        };
+        let connection = self.database.lock()?;
+        let mut statement = connection
+            .prepare(&format!(
+                "SELECT {MEDIA_COLUMNS} FROM media{where_clause} \
+                 ORDER BY media.imported_at, media.id"
+            ))
+            .map_err(infrastructure_error)?;
+        let rows = statement
+            .query_map(rusqlite::params_from_iter(values), media_from_row)
             .map_err(infrastructure_error)?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(infrastructure_error)
@@ -878,6 +968,70 @@ mod tests {
             settings.get("tema").expect("tema").as_deref(),
             Some("claro")
         );
+    }
+
+    #[test]
+    fn search_combines_filters() {
+        let database = Database::open_in_memory().expect("banco");
+        let repository = SqliteMediaRepository::new(&database);
+        let photo = repository
+            .insert(&sample_media("/fotos/praia.jpg"))
+            .expect("foto");
+        let mut video = sample_media("/videos/praia.mp4");
+        video.media_type = MediaType::Video;
+        video.taken_at = Some("2025-01-10T12:00:00Z".to_string());
+        video.camera_make = None;
+        video.camera_model = None;
+        repository.insert(&video).expect("vídeo");
+        let tag = SqliteTagRepository::new(&database)
+            .create_or_get("viagem", NOW)
+            .expect("tag");
+        SqliteTagRepository::new(&database)
+            .tag_media(photo.id, tag.id)
+            .expect("associar");
+        SqliteFavoriteRepository::new(&database)
+            .add(photo.id, NOW)
+            .expect("favoritar");
+
+        let by_name = repository
+            .search(&MediaFilter {
+                query: Some("PRAIA".to_string()),
+                ..MediaFilter::default()
+            })
+            .expect("por nome");
+        assert_eq!(by_name.len(), 2);
+        let combined = repository
+            .search(&MediaFilter {
+                query: Some("praia".to_string()),
+                media_type: Some(MediaType::Photo),
+                date_from: Some("2026-01-01".to_string()),
+                date_to: Some("2026-12-31".to_string()),
+                tag: Some("viagem".to_string()),
+                camera: Some("canon".to_string()),
+                favorites_only: true,
+                missing_only: false,
+            })
+            .expect("combinado");
+        assert_eq!(combined.len(), 1);
+        assert_eq!(combined[0].id, photo.id);
+        assert!(combined[0].is_favorite);
+        let none = repository
+            .search(&MediaFilter {
+                query: Some("praia".to_string()),
+                media_type: Some(MediaType::Video),
+                favorites_only: true,
+                ..MediaFilter::default()
+            })
+            .expect("sem resultado");
+        assert!(none.is_empty());
+        // % do usuário é literal, não curinga.
+        let literal = repository
+            .search(&MediaFilter {
+                query: Some("%".to_string()),
+                ..MediaFilter::default()
+            })
+            .expect("literal");
+        assert!(literal.is_empty());
     }
 
     #[test]

@@ -63,3 +63,14 @@ export interface Tag {
   createdAt: string;
   mediaCount: number;
 }
+
+export interface MediaFilter {
+  query: string | null;
+  mediaType: "photo" | "video" | null;
+  dateFrom: string | null;
+  dateTo: string | null;
+  tag: string | null;
+  camera: string | null;
+  favoritesOnly: boolean;
+  missingOnly: boolean;
+}
