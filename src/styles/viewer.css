@@ -81,3 +81,47 @@
   max-height: calc(100vh - 170px);
   background: #000;
 }
+
+.video-player {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(960px, 100%);
+}
+
+.video-player__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius);
+  background: var(--pv-surface);
+}
+
+.video-player__seek {
+  flex: 1 1 180px;
+  accent-color: var(--pv-accent);
+}
+
+.video-player__time {
+  color: var(--pv-text-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-player__volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pv-text-muted);
+  font-size: 0.8125rem;
+}
+
+.video-player__volume input {
+  width: 80px;
+  accent-color: var(--pv-accent);
+}

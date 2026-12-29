@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, LoadingState } from "../../components";
 import { getMediaSrc } from "../../services/catalog";
 import type { Media } from "../../types/media";
+import VideoPlayer from "./VideoPlayer";
 import "../../styles/viewer.css";
 
 const MIN_ZOOM = 0.25;
@@ -151,6 +152,8 @@ function ViewerStage({
           >
             Próxima →
           </Button>
+          {media.mediaType === "photo" ? (
+            <>
           <Button variant="ghost" onClick={() => applyZoom(zoom / 1.25)}>
             − Zoom
           </Button>
@@ -170,6 +173,8 @@ function ViewerStage({
           >
             Ajustar à tela
           </Button>
+            </>
+          ) : null}
           <Button variant="ghost" onClick={() => onDetail(media)}>
             Detalhes
           </Button>
@@ -214,7 +219,9 @@ function ViewerStage({
           }
         }}
       >
-        {error ? (
+        {media.mediaType === "video" ? (
+          <VideoPlayer key={media.id} media={media} />
+        ) : error ? (
           <Alert kind="error">{error}</Alert>
         ) : src ? (
           <img

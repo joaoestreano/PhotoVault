@@ -20,12 +20,10 @@ export default function MediaGrid({
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [detail, setDetail] = useState<Media | null>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const photos = media.filter(
-    (item) => item.mediaType === "photo" && item.missingAt === null,
-  );
+  const viewable = media.filter((item) => item.missingAt === null);
   const openMedia = (item: Media) => {
-    if (item.mediaType === "photo" && item.missingAt === null) {
-      setViewerIndex(photos.findIndex((photo) => photo.id === item.id));
+    if (item.missingAt === null) {
+      setViewerIndex(viewable.findIndex((entry) => entry.id === item.id));
     } else {
       setDetail(item);
     }
@@ -93,7 +91,7 @@ export default function MediaGrid({
       </div>
       {viewerIndex !== null && viewerIndex >= 0 ? (
         <MediaViewer
-          items={photos}
+          items={viewable}
           startIndex={viewerIndex}
           onClose={() => setViewerIndex(null)}
           onDetail={(item) => setDetail(item)}
