@@ -50,27 +50,51 @@ pub fn log_event(level: Level, operation: &str, detail: &str) {
 /// Redige caminhos absolutos e caracteres de controle de um detalhe
 /// antes de ele ir para o log ou para qualquer mensagem persistida.
 pub fn sanitize(detail: &str) -> String {
+    // Caminhos absolutos podem conter espaços ("Fotos da Viagem"):
+    // ao detectar o início de um caminho, redige até a aspa de
+    // fechamento ou até o fim do detalhe — perder o restante da
+    // mensagem é preferível a vazar parte do caminho.
+    let chars: Vec<char> = detail.chars().collect();
     let mut sanitized = String::with_capacity(detail.len());
-    for token in detail.split_whitespace() {
-        if !sanitized.is_empty() {
-            sanitized.push(' ');
-        }
-        if looks_like_absolute_path(token) {
+    let mut index = 0;
+    while index < chars.len() {
+        if path_starts_at(&chars, index) {
+            let quoted = index > 0 && matches!(chars[index - 1], '"' | '\'');
             sanitized.push_str("[caminho]");
-        } else {
-            sanitized.extend(token.chars().filter(|ch| !ch.is_control()));
+            index = if quoted {
+                let quote = chars[index - 1];
+                let mut end = index;
+                while end < chars.len() && chars[end] != quote {
+                    end += 1;
+                }
+                end
+            } else {
+                chars.len()
+            };
+            continue;
         }
+        if !chars[index].is_control() {
+            sanitized.push(chars[index]);
+        }
+        index += 1;
     }
     sanitized.chars().take(500).collect()
 }
 
-fn looks_like_absolute_path(token: &str) -> bool {
-    let token = token.trim_matches(|ch| matches!(ch, '"' | '\'' | '(' | ')' | ':' | ','));
-    token.starts_with('/')
-        || token.starts_with("\\\\")
-        || (token.len() > 2
-            && token.as_bytes()[1] == b':'
-            && matches!(token.as_bytes()[2], b'\\' | b'/'))
+fn path_starts_at(chars: &[char], index: usize) -> bool {
+    // Início de token: começo do texto ou após espaço/aspa/parêntese.
+    let boundary =
+        index == 0 || matches!(chars[index - 1], ' ' | '\t' | '"' | '\'' | '(' | ':' | '=');
+    if !boundary {
+        return false;
+    }
+    let rest: String = chars[index..].iter().take(3).collect();
+    rest.starts_with('/')
+        || rest.starts_with("\\\\")
+        || (rest.len() == 3
+            && rest.as_bytes()[0].is_ascii_alphabetic()
+            && rest.as_bytes()[1] == b':'
+            && matches!(rest.as_bytes()[2], b'\\' | b'/'))
 }
 
 /// Grava uma linha `instante NÍVEL operação detalhe`, rotacionando se
@@ -114,6 +138,12 @@ mod tests {
         assert!(!sanitized.contains("segredo"), "{sanitized}");
         assert!(sanitized.contains("[caminho]"));
         assert!(!sanitized.contains('\n'));
+        // Caminho com espaços não vaza o restante.
+        let spaced = sanitize("falha em C:\\Users\\João Victor\\Fotos da Viagem\\praia.jpg");
+        assert!(!spaced.contains("Viagem"), "{spaced}");
+        assert!(!spaced.contains("praia"), "{spaced}");
+        let unix = sanitize("falha em /home/joao/Fotos da Viagem/praia.jpg");
+        assert!(!unix.contains("Viagem"), "{unix}");
     }
 
     #[test]

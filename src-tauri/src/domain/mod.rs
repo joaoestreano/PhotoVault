@@ -203,7 +203,15 @@ pub trait AlbumRepository {
     /// Exclui o álbum e seus vínculos; as mídias permanecem no catálogo.
     fn delete(&self, id: i64) -> PersistenceResult<()>;
     fn add_media(&self, album_id: i64, media_id: i64, added_at: &str) -> PersistenceResult<()>;
+    /// Lote transacional: tudo ou nada.
+    fn add_media_batch(
+        &self,
+        album_id: i64,
+        media_ids: &[i64],
+        added_at: &str,
+    ) -> PersistenceResult<()>;
     fn remove_media(&self, album_id: i64, media_id: i64) -> PersistenceResult<()>;
+    fn remove_media_batch(&self, album_id: i64, media_ids: &[i64]) -> PersistenceResult<()>;
     fn list_media(&self, album_id: i64) -> PersistenceResult<Vec<Media>>;
 }
 
@@ -215,6 +223,8 @@ pub trait TagRepository {
     /// Exclui a tag e suas associações; as mídias permanecem.
     fn delete(&self, id: i64) -> PersistenceResult<()>;
     fn tag_media(&self, media_id: i64, tag_id: i64) -> PersistenceResult<()>;
+    /// Cria/obtém a tag e associa o lote numa transação só.
+    fn tag_media_batch(&self, name: &str, media_ids: &[i64], now: &str) -> PersistenceResult<Tag>;
     fn untag_media(&self, media_id: i64, tag_id: i64) -> PersistenceResult<()>;
     fn list_for_media(&self, media_id: i64) -> PersistenceResult<Vec<Tag>>;
     fn list_media(&self, tag_id: i64) -> PersistenceResult<Vec<Media>>;

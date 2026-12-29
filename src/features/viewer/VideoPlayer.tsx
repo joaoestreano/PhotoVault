@@ -50,9 +50,7 @@ export default function VideoPlayer({ media }: { media: Media }) {
       })
       .catch((loadError: unknown) => {
         if (!cancelled) {
-          setError(
-            errorMessage(loadError, "Não foi possível abrir o vídeo."),
-          );
+          setError(errorMessage(loadError, "Não foi possível abrir o vídeo."));
         }
       });
     return () => {
@@ -92,9 +90,9 @@ export default function VideoPlayer({ media }: { media: Media }) {
       />
       {!probablySupported ? (
         <Alert kind="info">
-          Formato {extension.toUpperCase()} pode não ser suportado pela
-          WebView. Se a reprodução falhar, o arquivo segue catalogado e
-          pode ser aberto no reprodutor do sistema.
+          Formato {extension.toUpperCase()} pode não ser suportado pela WebView.
+          Se a reprodução falhar, o arquivo segue catalogado e pode ser aberto
+          no reprodutor do sistema.
         </Alert>
       ) : null}
       <div className="video-player__controls">
@@ -131,7 +129,8 @@ export default function VideoPlayer({ media }: { media: Media }) {
           variant="ghost"
           onClick={() => {
             const element = video();
-            if (element) element.currentTime = Math.max(0, element.currentTime - 10);
+            if (element)
+              element.currentTime = Math.max(0, element.currentTime - 10);
           }}
         >
           −10s
@@ -140,7 +139,11 @@ export default function VideoPlayer({ media }: { media: Media }) {
           variant="ghost"
           onClick={() => {
             const element = video();
-            if (element) element.currentTime = Math.min(duration, element.currentTime + 10);
+            if (element)
+              element.currentTime = Math.min(
+                duration,
+                element.currentTime + 10,
+              );
           }}
         >
           +10s

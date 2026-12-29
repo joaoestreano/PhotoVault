@@ -469,6 +469,28 @@ impl AlbumRepository for SqliteAlbumRepository<'_> {
         Ok(())
     }
 
+    fn add_media_batch(
+        &self,
+        album_id: i64,
+        media_ids: &[i64],
+        added_at: &str,
+    ) -> PersistenceResult<()> {
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction().map_err(infrastructure_error)?;
+        for media_id in media_ids {
+            transaction
+                .execute(
+                    "INSERT OR IGNORE INTO album_media (album_id, media_id, added_at, position) \
+                     VALUES (?1, ?2, ?3, \
+                             (SELECT COALESCE(MAX(position), -1) + 1 FROM album_media \
+                              WHERE album_id = ?1))",
+                    params![album_id, media_id, added_at],
+                )
+                .map_err(infrastructure_error)?;
+        }
+        transaction.commit().map_err(infrastructure_error)
+    }
+
     fn remove_media(&self, album_id: i64, media_id: i64) -> PersistenceResult<()> {
         let connection = self.database.lock()?;
         connection
@@ -478,6 +500,20 @@ impl AlbumRepository for SqliteAlbumRepository<'_> {
             )
             .map_err(infrastructure_error)?;
         Ok(())
+    }
+
+    fn remove_media_batch(&self, album_id: i64, media_ids: &[i64]) -> PersistenceResult<()> {
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction().map_err(infrastructure_error)?;
+        for media_id in media_ids {
+            transaction
+                .execute(
+                    "DELETE FROM album_media WHERE album_id = ?1 AND media_id = ?2",
+                    params![album_id, media_id],
+                )
+                .map_err(infrastructure_error)?;
+        }
+        transaction.commit().map_err(infrastructure_error)
     }
 
     fn list_media(&self, album_id: i64) -> PersistenceResult<Vec<Media>> {
@@ -588,6 +624,49 @@ impl TagRepository for SqliteTagRepository<'_> {
             .execute("DELETE FROM tag WHERE id = ?1", [id])
             .map_err(infrastructure_error)?;
         expect_one(changed)
+    }
+
+    fn tag_media_batch(&self, name: &str, media_ids: &[i64], now: &str) -> PersistenceResult<Tag> {
+        let normalized = name.trim().to_lowercase();
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction().map_err(infrastructure_error)?;
+        transaction
+            .execute(
+                "INSERT OR IGNORE INTO tag (name, created_at) VALUES (?1, ?2)",
+                params![normalized, now],
+            )
+            .map_err(infrastructure_error)?;
+        let tag_id: i64 = transaction
+            .query_row("SELECT id FROM tag WHERE name = ?1", [&normalized], |row| {
+                row.get(0)
+            })
+            .map_err(infrastructure_error)?;
+        for media_id in media_ids {
+            transaction
+                .execute(
+                    "INSERT OR IGNORE INTO media_tag (media_id, tag_id) VALUES (?1, ?2)",
+                    params![media_id, tag_id],
+                )
+                .map_err(infrastructure_error)?;
+        }
+        let tag = transaction
+            .query_row(
+                "SELECT tag.id, tag.name, tag.created_at, COUNT(media_tag.media_id) \
+                 FROM tag LEFT JOIN media_tag ON media_tag.tag_id = tag.id \
+                 WHERE tag.id = ?1 GROUP BY tag.id",
+                [tag_id],
+                |row| {
+                    Ok(Tag {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        created_at: row.get(2)?,
+                        media_count: row.get(3)?,
+                    })
+                },
+            )
+            .map_err(infrastructure_error)?;
+        transaction.commit().map_err(infrastructure_error)?;
+        Ok(tag)
     }
 
     fn untag_media(&self, media_id: i64, tag_id: i64) -> PersistenceResult<()> {

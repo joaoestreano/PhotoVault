@@ -562,14 +562,13 @@ pub fn add_media_to_album(
     media_ids: Vec<i64>,
 ) -> Result<(), AppError> {
     use crate::domain::AlbumRepository;
-    let repository = crate::infrastructure::repositories::SqliteAlbumRepository::new(&database);
-    let now = crate::application::catalog::now_iso();
-    for media_id in media_ids {
-        repository
-            .add_media(album_id, media_id, &now)
-            .map_err(album_error)?;
-    }
-    Ok(())
+    crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
+        .add_media_batch(
+            album_id,
+            &media_ids,
+            &crate::application::catalog::now_iso(),
+        )
+        .map_err(album_error)
 }
 
 #[tauri::command]
@@ -579,13 +578,9 @@ pub fn remove_media_from_album(
     media_ids: Vec<i64>,
 ) -> Result<(), AppError> {
     use crate::domain::AlbumRepository;
-    let repository = crate::infrastructure::repositories::SqliteAlbumRepository::new(&database);
-    for media_id in media_ids {
-        repository
-            .remove_media(album_id, media_id)
-            .map_err(album_error)?;
-    }
-    Ok(())
+    crate::infrastructure::repositories::SqliteAlbumRepository::new(&database)
+        .remove_media_batch(album_id, &media_ids)
+        .map_err(album_error)
 }
 
 /// Tag exposta ao frontend (PV-021).
@@ -680,14 +675,10 @@ pub fn tag_media(
 ) -> Result<TagDto, AppError> {
     use crate::domain::TagRepository;
     let name = validate_tag_name(&name)?;
-    let repository = crate::infrastructure::repositories::SqliteTagRepository::new(&database);
-    let tag = repository
-        .create_or_get(&name, &crate::application::catalog::now_iso())
-        .map_err(tag_error)?;
-    for media_id in media_ids {
-        repository.tag_media(media_id, tag.id).map_err(tag_error)?;
-    }
-    Ok(tag.into())
+    crate::infrastructure::repositories::SqliteTagRepository::new(&database)
+        .tag_media_batch(&name, &media_ids, &crate::application::catalog::now_iso())
+        .map(TagDto::from)
+        .map_err(tag_error)
 }
 
 #[tauri::command]
@@ -786,20 +777,10 @@ pub fn search_media(
         Some("video") => Some(MediaType::Video),
         Some(_) => return Err(AppError::validation("tipo de mídia inválido")),
     };
-    let valid_date = |value: &Option<String>| {
-        value.as_deref().is_none_or(|date| {
-            date.len() == 10
-                && date.chars().enumerate().all(|(index, ch)| {
-                    if index == 4 || index == 7 {
-                        ch == '-'
-                    } else {
-                        ch.is_ascii_digit()
-                    }
-                })
-        })
-    };
-    if !valid_date(&filter.date_from) || !valid_date(&filter.date_to) {
-        return Err(AppError::validation("data inválida; use AAAA-MM-DD"));
+    if !valid_filter_dates(&filter.date_from, &filter.date_to) {
+        return Err(AppError::validation(
+            "data inválida; use AAAA-MM-DD, com início até o fim",
+        ));
     }
     let repository = SqliteMediaRepository::new(&database);
     Ok(repository
@@ -808,6 +789,47 @@ pub fn search_media(
         .into_iter()
         .map(MediaDto::from)
         .collect())
+}
+
+/// Data real de calendário em AAAA-MM-DD (rejeita 2026-02-30,
+/// mês 13 etc.) e intervalo coerente quando os dois lados existem.
+fn valid_filter_dates(from: &Option<String>, to: &Option<String>) -> bool {
+    fn parse(value: &Option<String>) -> Option<Option<(i64, u32, u32)>> {
+        let Some(date) = value.as_deref().filter(|date| !date.is_empty()) else {
+            return Some(None);
+        };
+        let bytes = date.as_bytes();
+        if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+            return None;
+        }
+        let number = |range: std::ops::Range<usize>| -> Option<i64> {
+            let part = date.get(range)?;
+            part.chars()
+                .all(|ch| ch.is_ascii_digit())
+                .then(|| part.parse().ok())?
+        };
+        let year = number(0..4)?;
+        let month = u32::try_from(number(5..7)?).ok()?;
+        let day = u32::try_from(number(8..10)?).ok()?;
+        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        let days_in_month = match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => return None,
+        };
+        (1..=days_in_month)
+            .contains(&day)
+            .then_some(Some((year, month, day)))
+    }
+    match (parse(from), parse(to)) {
+        (Some(start), Some(end)) => match (start, end) {
+            (Some(start), Some(end)) => start <= end,
+            _ => true,
+        },
+        _ => false,
+    }
 }
 
 fn media_filter(
@@ -833,20 +855,10 @@ fn parse_filter(filter: MediaFilterDto) -> Result<crate::domain::MediaFilter, Ap
         Some("video") => Some(MediaType::Video),
         Some(_) => return Err(AppError::validation("tipo de mídia inválido")),
     };
-    let valid_date = |value: &Option<String>| {
-        value.as_deref().is_none_or(|date| {
-            date.len() == 10
-                && date.chars().enumerate().all(|(index, ch)| {
-                    if index == 4 || index == 7 {
-                        ch == '-'
-                    } else {
-                        ch.is_ascii_digit()
-                    }
-                })
-        })
-    };
-    if !valid_date(&filter.date_from) || !valid_date(&filter.date_to) {
-        return Err(AppError::validation("data inválida; use AAAA-MM-DD"));
+    if !valid_filter_dates(&filter.date_from, &filter.date_to) {
+        return Err(AppError::validation(
+            "data inválida; use AAAA-MM-DD, com início até o fim",
+        ));
     }
     Ok(media_filter(filter, media_type))
 }

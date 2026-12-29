@@ -23,16 +23,16 @@ Características centrais:
 
 Interpretação do agrupamento das 36 issues pela ordem numérica:
 
-| Fase | Issues | Conteúdo |
-|---|---|---|
-| 1. Documentação e fundação conceitual | PV-001 a PV-004 | Requisitos funcionais, requisitos não funcionais, arquitetura, regras de desenvolvimento |
-| 2. Fundação técnica | PV-005 a PV-008 | Inicializar Tauri 2, configurar React/TypeScript/Vite, estrutura modular em camadas, qualidade de código (lint/format) |
-| 3. Dados | PV-009 e PV-010 | Modelagem do banco SQLite, persistência local (conexão, migrations, repositórios, testes) |
-| 4. Interface base | PV-011 a PV-013 | Layout principal, componentes reutilizáveis, experiência da galeria |
-| 5. Funcionalidades centrais | PV-014 a PV-025 | Importação, indexação, monitoramento de pastas, duplicados, EXIF, miniaturas, álbuns, tags, favoritos, filtros/pesquisa, visualizador de imagens, vídeos |
-| 6. Segurança, robustez e desempenho | PV-026 a PV-029 | Controle de acesso ao sistema de arquivos, logs/erros, otimização, backup/exportação |
-| 7. Testes | PV-030 a PV-033 | Testes de frontend, backend, segurança, integração/aceitação |
-| 8. Entrega | PV-034 a PV-036 | Pipeline CI/CD, instalador Windows, primeira release |
+| Fase                                  | Issues          | Conteúdo                                                                                                                                                 |
+| ------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Documentação e fundação conceitual | PV-001 a PV-004 | Requisitos funcionais, requisitos não funcionais, arquitetura, regras de desenvolvimento                                                                 |
+| 2. Fundação técnica                   | PV-005 a PV-008 | Inicializar Tauri 2, configurar React/TypeScript/Vite, estrutura modular em camadas, qualidade de código (lint/format)                                   |
+| 3. Dados                              | PV-009 e PV-010 | Modelagem do banco SQLite, persistência local (conexão, migrations, repositórios, testes)                                                                |
+| 4. Interface base                     | PV-011 a PV-013 | Layout principal, componentes reutilizáveis, experiência da galeria                                                                                      |
+| 5. Funcionalidades centrais           | PV-014 a PV-025 | Importação, indexação, monitoramento de pastas, duplicados, EXIF, miniaturas, álbuns, tags, favoritos, filtros/pesquisa, visualizador de imagens, vídeos |
+| 6. Segurança, robustez e desempenho   | PV-026 a PV-029 | Controle de acesso ao sistema de arquivos, logs/erros, otimização, backup/exportação                                                                     |
+| 7. Testes                             | PV-030 a PV-033 | Testes de frontend, backend, segurança, integração/aceitação                                                                                             |
+| 8. Entrega                            | PV-034 a PV-036 | Pipeline CI/CD, instalador Windows, primeira release                                                                                                     |
 
 Leitura do método: a sequência segue o caminho de um produto desktop local — primeiro decidir e documentar, depois montar a base, depois os dados, depois a tela, depois as funcionalidades em ordem de valor (importar antes de organizar; organizar antes de pesquisar/visualizar), então endurecer (segurança/desempenho), testar e só no fim empacotar e publicar.
 
@@ -43,12 +43,13 @@ Leitura do método: a sequência segue o caminho de um produto desktop local —
 Formato: `PV-NNN — <verbo no infinitivo> <objeto>`
 
 Exemplos reais:
+
 - `PV-001 — Definir requisitos funcionais`
 - `PV-014 — Implementar importação de arquivos`
 - `PV-026 — Implementar controle de acesso ao sistema de arquivos`
 - `PV-036 — Preparar primeira release`
 
-Verbos usados conforme a fase: *Definir/Documentar* (documentação), *Inicializar/Configurar/Modelar* (fundação), *Desenvolver/Implementar* (funcionalidade), *Otimizar/Realizar/Gerar/Preparar* (robustez, testes e entrega). O título diz a entrega, não a tarefa interna.
+Verbos usados conforme a fase: _Definir/Documentar_ (documentação), _Inicializar/Configurar/Modelar_ (fundação), _Desenvolver/Implementar_ (funcionalidade), _Otimizar/Realizar/Gerar/Preparar_ (robustez, testes e entrega). O título diz a entrega, não a tarefa interna.
 
 ### Corpo
 
@@ -63,6 +64,7 @@ O corpo é **somente um checklist** de 3 a 8 itens (média de ~5; 177 itens no t
 ```
 
 Regras observadas nos itens:
+
 - Um item = uma capacidade ou verificação, não um passo de implementação detalhado.
 - Itens de erro/borda aparecem explicitamente ("Tratar erros...", "Tratar arquivos sem EXIF", "Evitar registros duplicados") — caminho feliz e caminho de falha entram no mesmo checklist.
 - O último item costuma ser de validação ("Validar build", "Validar execução desktop", "Testar em ambiente limpo").
@@ -127,12 +129,14 @@ Labels: priority: high
 ## 6. Pontos fortes e limites do método
 
 Pontos fortes:
+
 - **Previsibilidade**: dá para saber, a qualquer momento, o que já foi feito, o que é o próximo passo e o que falta até a release, só olhando a sequência.
 - **Baixo custo de gestão**: sem estimativas, prazos ou reuniões de refinamento; o checklist é o contrato de conclusão.
 - **Qualidade embutida**: erros, segurança, testes e documentação têm issues próprias, não são "depois a gente vê".
 - **Rastreabilidade**: código `PV-NNN` + checklist + comentário de validação + relatório em `docs/reports/` contam a história do projeto.
 
 Limites e cuidados ao replicar:
+
 - O plano inteiro é desenhado no início; se o escopo mudar muito, a sequência precisa ser revista sem renumerar (códigos são referência estável).
 - Dependências implícitas funcionam para equipe pequena; com várias pessoas em paralelo, vale declarar dependências e usar o `status: ready` para liberar frentes simultâneas.
 - Sem estimativa de esforço, o método não prevê data de entrega — ele controla ordem e conclusão, não cronograma.

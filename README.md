@@ -1,272 +1,130 @@
 # PhotoVault
 
-**Gerenciador desktop de fotografias e vídeos com armazenamento local, organização inteligente e privacidade como prioridade.**
+**Gerenciador desktop local-first de fotos e vídeos: cataloga, organiza e visualiza sua biblioteca sem nuvem e sem tocar nos arquivos originais.**
 
-![Status](https://img.shields.io/badge/status-em%20planejamento-yellow)
+![Status](https://img.shields.io/badge/status-em%20desenvolvimento-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
 ![Tauri](https://img.shields.io/badge/Tauri-2-orange)
 ![Rust](https://img.shields.io/badge/Rust-stable-black)
 ![React](https://img.shields.io/badge/React-TypeScript-blue)
-![License](https://img.shields.io/badge/license-TBD-lightgrey)
+![License](https://img.shields.io/badge/license-MIT-green)
 
----
+## Sobre
 
-## Sobre o projeto
+Aplicação desktop (Tauri 2 + Rust + React/TypeScript + SQLite) para
+centralizar, organizar, catalogar e visualizar fotografias e vídeos
+armazenados localmente. Os arquivos permanecem onde estão: o
+PhotoVault guarda apenas o catálogo (registros, álbuns, tags,
+favoritos, metadados) num banco SQLite local.
 
-O PhotoVault é uma aplicação desktop desenvolvida para centralizar, organizar, catalogar e visualizar fotografias e vídeos armazenados localmente no computador.
+Princípios: privacidade e operação 100% local, originais nunca
+alterados ou apagados automaticamente, acesso ao sistema de arquivos
+com privilégio mínimo e comunicação frontend/backend só por comandos
+Tauri validados.
 
-A proposta é oferecer uma experiência moderna de gerenciamento de arquivos multimídia, permitindo que o usuário organize sua biblioteca pessoal sem depender de serviços de armazenamento em nuvem.
+## Estado atual
 
-O projeto tem como princípios fundamentais:
+Backlog em issues `PV-001` a `PV-036`, executado em ordem:
 
-- **Privacidade:** os arquivos permanecem sob controle do usuário.
-- **Operação local:** funcionamento sem dependência de serviços externos.
-- **Organização:** gerenciamento por álbuns, tags, favoritos e metadados.
-- **Desempenho:** indexação eficiente, geração de miniaturas e utilização de cache.
-- **Segurança:** comunicação controlada entre frontend e backend e acesso restrito ao sistema de arquivos.
-- **Manutenibilidade:** arquitetura modular, código tipado e testes automatizados.
+- **PV-001 a PV-029 concluídas** — documentação, fundação técnica,
+  modelo e persistência SQLite, interface, galeria, importação,
+  indexação, monitoramento de pastas, duplicados por SHA-256, EXIF,
+  miniaturas com cache, álbuns, tags, favoritos, filtros/pesquisa,
+  visualizador de fotos, player de vídeo, controle de acesso, logs e
+  erros padronizados, otimização e backup/exportação do catálogo.
+- **PV-030 a PV-036 pendentes** — testes e entrega (instalador).
+  Ícones definitivos também entram antes do instalador.
+- Pendências conhecidas fora do backlog fechado: coleções
+  inteligentes existem no modelo/domínio, mas ainda sem tela; capa de
+  álbum ainda não é editável na interface.
 
-## Objetivos
+Cada entrega tem relatório em [`docs/reports/`](docs/reports/).
 
-- Desenvolver uma aplicação desktop moderna utilizando tecnologias web e Rust.
-- Implementar um sistema local de catalogação de arquivos multimídia.
-- Criar mecanismos de indexação e pesquisa de arquivos.
-- Aplicar boas práticas de arquitetura e engenharia de software.
-- Implementar testes automatizados e documentação técnica.
-- Disponibilizar uma versão instalável para Windows.
+## Funcionalidades
 
-## Funcionalidades planejadas
+### Biblioteca e arquivos
 
-### Gerenciamento de arquivos
-- [ ] Importação de fotografias e vídeos.
-- [ ] Indexação de diretórios locais.
-- [ ] Monitoramento de pastas selecionadas.
-- [ ] Identificação de arquivos duplicados por hash.
-- [ ] Leitura de metadados e informações EXIF.
+- [x] Importação de fotos e vídeos pelo seletor nativo, sem copiar nem alterar originais.
+- [x] Indexação recursiva de pastas e monitoramento de pastas autorizadas (arquivo removido vira "ausente", sem apagar o registro).
+- [x] Duplicados por SHA-256, apenas exibidos — nada é apagado automaticamente.
+- [x] Metadados e EXIF: data de captura, dimensões, fabricante/modelo da câmera.
+- [x] Miniaturas JPEG com cache em disco (com poda de órfãs e teto de tamanho) e orientação EXIF aplicada; vídeos usam placeholder.
 
-### Organização
-- [ ] Criação e gerenciamento de álbuns.
-- [ ] Organização por tags.
-- [ ] Marcação de arquivos favoritos.
-- [ ] Filtros por data, tipo e metadados.
-- [ ] Pesquisa na biblioteca.
+### Organização e busca
+
+- [x] Álbuns manuais, tags e favoritos.
+- [x] Pesquisa e filtros combináveis: nome/caminho, tipo, período, tag, câmera, favoritos e ausentes.
+- [x] Galeria paginada em lotes.
 
 ### Visualização
-- [ ] Galeria de arquivos multimídia.
-- [ ] Visualizador de imagens integrado.
-- [ ] Reprodução de vídeos.
-- [ ] Geração de miniaturas.
-- [ ] Sistema de cache para otimização de carregamento.
 
-### Gerenciamento e segurança
-- [ ] Configurações da aplicação.
-- [ ] Backup e exportação de dados de catálogo.
-- [ ] Tratamento de erros e logs.
-- [ ] Proteção contra operações indevidas nos arquivos originais.
+- [x] Visualizador de fotos em tela cheia com zoom, navegação por setas e detalhes.
+- [x] Player de vídeo integrado (play/pause, posição, ±10s, volume, velocidade, tela cheia). Formatos/codecs dependem do WebView2.
 
-### Funcionalidades futuras
-- [ ] Recursos de inteligência artificial para classificação e pesquisa.
-- [ ] Reconhecimento e agrupamento inteligente de imagens.
+### Segurança, erros e backup
 
-> As funcionalidades futuras não fazem parte do escopo inicial do MVP.
+- [x] Capabilities mínimas, CSP restritiva e acesso a mídia só para arquivos catalogados.
+- [x] Erros padronizados e log local com rotação e redação de caminhos.
+- [x] Backup/exportação do catálogo em `.pvbackup` (manifesto + SHA-256), com restauração transacional e backup de segurança prévio. O backup **não** inclui fotos/vídeos originais nem miniaturas — detalhes em [`docs/backup.md`](docs/backup.md).
+
+### Fora do escopo atual
+
+- [ ] IA para classificação/pesquisa e reconhecimento de imagens.
+- [ ] Miniaturas de vídeo, coleções inteligentes na interface e capa de álbum editável.
 
 ## Tecnologias
 
-| Tecnologia | Responsabilidade |
-|---|---|
-| Tauri 2 | Aplicação desktop |
-| Rust | Backend e operações locais |
-| React | Interface de usuário |
-| TypeScript | Tipagem e organização do frontend |
-| Vite | Ferramenta de build |
-| SQLite | Banco de dados local |
-| Vitest | Testes do frontend |
-| Rust Tests | Testes do backend |
-| GitHub Actions | Integração contínua |
+| Tecnologia         | Responsabilidade                                                          |
+| ------------------ | ------------------------------------------------------------------------- |
+| Tauri 2            | Aplicação desktop e fronteira de comandos                                 |
+| Rust               | Backend, arquivos, hash, EXIF, miniaturas e backup                        |
+| React + TypeScript | Interface                                                                 |
+| Vite               | Build do frontend                                                         |
+| SQLite (rusqlite)  | Catálogo local, migrations versionadas                                    |
+| GitHub Actions     | CI: frontend (typecheck/lint/build) e Rust no Windows (fmt/Clippy/testes) |
 
 ## Arquitetura
 
-O projeto seguirá uma arquitetura modular em camadas, separando responsabilidades de interface, aplicação, domínio e infraestrutura.
-
-### Visão geral
-
-```text
-PhotoVault/
-│
-├── .github/
-│   ├── ISSUE_TEMPLATE/
-│   └── workflows/
-│
-├── docs/
-│   ├── architecture/
-│   ├── database/
-│   ├── security/
-│   └── development/
-│
-├── src/
-│   ├── app/
-│   ├── components/
-│   ├── features/
-│   ├── hooks/
-│   ├── services/
-│   ├── stores/
-│   ├── types/
-│   └── styles/
-│
-├── src-tauri/
-│   ├── capabilities/
-│   ├── migrations/
-│   └── src/
-│       ├── commands/
-│       ├── application/
-│       ├── domain/
-│       ├── infrastructure/
-│       └── lib.rs
-│
-├── tests/
-│
-├── .gitignore
-├── package.json
-├── tsconfig.json
-├── vite.config.ts
-└── README.md
-```
-
-A estrutura poderá evoluir conforme as necessidades técnicas identificadas durante o desenvolvimento.
-
-### Responsabilidades das camadas
-
-- **Presentation:** interface e interação com o usuário.
-- **Application:** casos de uso e coordenação das operações.
-- **Domain:** regras de negócio e entidades.
-- **Infrastructure:** persistência, acesso ao sistema de arquivos e integrações com recursos locais.
-
-## Banco de dados
-
-O PhotoVault utilizará SQLite como banco de dados local.
-
-Entidades inicialmente previstas:
-
-- Media
-- Album
-- Tag
-- MediaTag
-- Favorite
-- Collection
-- Settings
-
-A modelagem definitiva será documentada antes da implementação das funcionalidades de persistência.
-
-## Segurança e privacidade
-
-A segurança será considerada desde a concepção da arquitetura.
-
-Diretrizes:
-
-- Privilégio mínimo para operações no sistema de arquivos.
-- Validação de entradas no frontend e backend.
-- Comandos Tauri específicos e controlados.
-- Uso de permissões explícitas.
-- Proteção contra acesso arbitrário a diretórios.
-- Separação entre metadados do catálogo e arquivos originais.
-- Tratamento seguro de erros.
-- Ausência de dependência de armazenamento em nuvem.
-
-## Testes e qualidade
-
-O projeto utilizará testes automatizados para garantir confiabilidade e facilitar a manutenção.
-
-- Vitest para testes do frontend.
-- Testes unitários e de integração em Rust.
-- Testes das regras de negócio.
-- Testes de persistência e operações locais.
-- Verificações automatizadas de build e qualidade via GitHub Actions.
-
-## Padrões de desenvolvimento
-
-O projeto seguirá:
-
-- Conventional Commits.
-- Organização de tarefas por GitHub Projects.
-- Desenvolvimento incremental.
-- Pull Requests para integração de funcionalidades.
-- Code Review antes de alterações importantes.
-- Documentação técnica atualizada.
-- Separação entre funcionalidades, componentes e responsabilidades.
-
-### Padrão de commits
+Camadas com dependência `commands → application → domain`;
+`infrastructure` implementa as interfaces do domínio (SQLite,
+arquivos, EXIF, hash, miniaturas, backup, logs). O frontend nunca
+acessa arquivos nem banco diretamente. Detalhes em
+[`docs/architecture/`](docs/architecture/) e modelo de dados em
+[`docs/database/`](docs/database/).
 
 ```text
-feat: adiciona importação de imagens
-fix: corrige indexação de diretórios
-refactor: reorganiza camada de infraestrutura
-test: adiciona testes de catalogação
-docs: atualiza documentação da arquitetura
-chore: configura pipeline de integração contínua
+src/            frontend React/TypeScript (app, components, features, services, types, styles)
+src-tauri/src/  backend Rust (commands, application, domain, infrastructure)
+src-tauri/migrations/  migrations SQLite versionadas
+docs/           requisitos, arquitetura, banco, backup e relatórios por entrega
 ```
 
 ## Desenvolvimento
 
-O ambiente de desenvolvimento exigirá:
-
-- Node.js em versão LTS compatível.
-- Rust e Cargo.
-- Ferramentas de desenvolvimento C++ e WebView2 para Windows.
-- Git.
-- Gerenciador de pacotes npm.
-
-### Instalação
+Pré-requisitos: Node.js LTS, Rust/Cargo, Git e, no Windows,
+ferramentas C++ e WebView2.
 
 ```bash
-git clone <REPOSITORY_URL>
+git clone https://github.com/joaoestreano/PhotoVault.git
 cd PhotoVault
 npm install
-```
-
-### Execução em desenvolvimento
-
-```bash
 npm run tauri dev
 ```
 
-### Testes
+Verificações:
 
 ```bash
-npm run test
+npm run check   # typecheck + lint + formatação (Prettier)
+npm run build   # build do frontend
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-### Build
-
-```bash
-npm run tauri build
-```
-
-Os comandos definitivos serão ajustados conforme a configuração inicial do projeto.
-
-## Roadmap
-
-| Etapa | Objetivo |
-|---|---|
-| 01 | Planejamento e documentação |
-| 02 | Estruturação do repositório e ambiente |
-| 03 | Arquitetura e banco de dados |
-| 04 | Interface e navegação |
-| 05 | Indexação e catalogação |
-| 06 | Organização e pesquisa |
-| 07 | Visualização multimídia |
-| 08 | Segurança e otimização |
-| 09 | Testes e validação |
-| 10 | Build e distribuição |
-
-## Status
-
-**Em planejamento e estruturação.**
-
-O desenvolvimento será realizado incrementalmente, com entregas documentadas e rastreáveis.
+Padrões: Conventional Commits, Semantic Versioning e relatório de
+cada atualização em `docs/reports/`.
 
 ## Licença
 
-A licença do projeto será definida antes da primeira distribuição pública.
+MIT — veja [LICENSE](LICENSE).
 
 ---
 

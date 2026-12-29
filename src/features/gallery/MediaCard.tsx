@@ -79,7 +79,9 @@ function MediaCard({
         <button
           type="button"
           className={`media-card__favorite${favorite ? " media-card__favorite--active" : ""}`}
-          aria-label={favorite ? "Remover dos favoritos" : "Marcar como favorita"}
+          aria-label={
+            favorite ? "Remover dos favoritos" : "Marcar como favorita"
+          }
           aria-pressed={favorite}
           onClick={(event) => void toggleFavorite(event)}
           onDoubleClick={(event) => event.stopPropagation()}

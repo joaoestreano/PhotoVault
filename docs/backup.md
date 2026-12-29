@@ -18,14 +18,18 @@ nativo.
 
 1. A interface pede confirmação explícita, mostrando que o catálogo
    atual será substituído.
-2. O backend confere magia, manifesto, tamanho e SHA-256; abre o banco
-   do backup e valida integridade, tabelas e versão de schema (backup
-   de versão mais nova do app é recusado).
+2. O backend recusa arquivo acima de 512 MiB antes de ler, confere
+   magia, manifesto, tamanho e SHA-256; abre o banco do backup e
+   valida integridade (`integrity_check`), referências
+   (`foreign_key_check`), tabelas e versão de schema (backup de
+   versão mais nova do app é recusado).
 3. Antes da troca, grava um backup de segurança do estado atual em
    `backups/pre-restore-<instante>.pvbackup` no diretório de dados.
-4. A troca roda numa transação sobre a conexão viva; em caso de erro,
-   rollback e o catálogo atual permanece. Backup antigo recebe as
-   migrations novas logo após restaurar.
+4. Cópia, verificação de integridade/referências e migrations de um
+   backup antigo rodam na **mesma transação** sobre a conexão viva:
+   qualquer falha faz rollback completo e o catálogo atual permanece
+   intacto — o backup de segurança é uma cópia extra, não o mecanismo
+   de rollback.
 
 ## Limitações
 

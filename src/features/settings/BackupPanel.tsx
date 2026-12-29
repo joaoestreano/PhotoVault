@@ -66,10 +66,9 @@ export default function BackupPanel() {
           <p>
             O arquivo <strong>.pvbackup</strong> guarda o catálogo completo —
             registros, álbuns, tags, favoritos e pastas monitoradas — com
-            verificação de integridade (SHA-256). Ele <strong>não</strong>{" "}
-            copia suas fotos e vídeos: ao restaurar em outro computador, os
-            arquivos precisam existir nos mesmos caminhos, senão aparecem
-            como ausentes.
+            verificação de integridade (SHA-256). Ele <strong>não</strong> copia
+            suas fotos e vídeos: ao restaurar em outro computador, os arquivos
+            precisam existir nos mesmos caminhos, senão aparecem como ausentes.
           </p>
         </div>
         <div className="gallery__actions">
@@ -92,8 +91,7 @@ export default function BackupPanel() {
           onClose={() => setRestorePath(null)}
         >
           <p>
-            O catálogo atual será <strong>substituído</strong> pelo conteúdo
-            de:
+            O catálogo atual será <strong>substituído</strong> pelo conteúdo de:
           </p>
           <p>
             <strong>{restorePath}</strong>

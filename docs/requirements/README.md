@@ -10,13 +10,13 @@ PhotoVault é uma aplicação desktop local-first para catalogar, visualizar e o
 
 ## 2. Decisões de produto confirmadas
 
-| Tema | Decisão |
-|---|---|
-| Arquivos movidos | Detectar e tentar localizar automaticamente; se não localizar, marcar como ausente |
-| HDs externos e pendrives | Suporte planejado para versão futura; fora do MVP |
-| Álbuns | Coleções virtuais e opção de exportar/copiar seus arquivos para pastas físicas |
-| Duplicados | Hash SHA-256 do conteúdo |
-| Sistemas operacionais | Windows 10 e Windows 11 no lançamento inicial |
+| Tema                     | Decisão                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| Arquivos movidos         | Detectar e tentar localizar automaticamente; se não localizar, marcar como ausente |
+| HDs externos e pendrives | Suporte planejado para versão futura; fora do MVP                                  |
+| Álbuns                   | Coleções virtuais e opção de exportar/copiar seus arquivos para pastas físicas     |
+| Duplicados               | Hash SHA-256 do conteúdo                                                           |
+| Sistemas operacionais    | Windows 10 e Windows 11 no lançamento inicial                                      |
 
 ## 3. Objetivos do MVP
 

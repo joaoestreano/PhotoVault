@@ -16,15 +16,19 @@ PhotoVault é uma aplicação desktop local-first para catalogação e visualiza
 ## 3. Camadas
 
 ### Presentation
+
 Componentes React, páginas, navegação, estados de interface e acessibilidade.
 
 ### Application
+
 Casos de uso, coordenação de fluxos e validação de regras de aplicação.
 
 ### Domain
+
 Entidades, objetos de valor, regras e interfaces independentes de tecnologia.
 
 ### Infrastructure
+
 Implementações de repositórios, SQLite, sistema de arquivos, leitura de metadados, thumbnails e logging.
 
 ## 4. Fronteira Tauri

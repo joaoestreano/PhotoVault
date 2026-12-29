@@ -1,5 +1,5 @@
 import { errorMessage } from "../../services/errors";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Alert,
@@ -20,7 +20,12 @@ import {
   refreshMetadata,
   searchMediaPage,
 } from "../../services/catalog";
-import type { Album, ImportSummary, Media, MediaFilter } from "../../types/media";
+import type {
+  Album,
+  ImportSummary,
+  Media,
+  MediaFilter,
+} from "../../types/media";
 import MediaGrid from "./MediaGrid";
 import TagEditor from "../tags/TagEditor";
 import "../../styles/tags.css";
@@ -56,21 +61,34 @@ export default function Gallery({
   const [allTags, setAllTags] = useState<string[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const filtersActive =
-    Boolean(filter.query || filter.mediaType || filter.dateFrom || filter.dateTo || filter.tag || filter.camera) ||
+    Boolean(
+      filter.query ||
+      filter.mediaType ||
+      filter.dateFrom ||
+      filter.dateTo ||
+      filter.tag ||
+      filter.camera,
+    ) ||
     filter.favoritesOnly ||
     filter.missingOnly;
   const toast = useToast();
+  // Guarda de sequência: resposta lenta de um filtro antigo nunca
+  // sobrescreve o resultado do filtro atual.
+  const loadSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     try {
       // PV-028: primeira página + lista de tags, sem baixar o catálogo todo.
       const [page, tags] = await Promise.all([
         searchMediaPage(filter, PAGE_SIZE, 0),
         listTags(),
       ]);
+      if (sequence !== loadSequence.current) return;
       setAllTags(tags.map((tag) => tag.name).sort());
       setState({ status: "ready", media: page.items, total: page.total });
     } catch (error) {
+      if (sequence !== loadSequence.current) return;
       setState({
         status: "error",
         message: errorMessage(error, "Falha ao listar mídias."),
@@ -80,9 +98,11 @@ export default function Gallery({
 
   const loadMore = useCallback(async () => {
     if (state.status !== "ready" || loadingMore) return;
+    const sequence = loadSequence.current;
     try {
       setLoadingMore(true);
       const page = await searchMediaPage(filter, PAGE_SIZE, state.media.length);
+      if (sequence !== loadSequence.current) return;
       setState((current) => {
         if (current.status !== "ready") return current;
         const known = new Set(current.media.map((item) => item.id));
@@ -156,7 +176,6 @@ export default function Gallery({
     [runImport],
   );
 
-
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     listen("catalog-changed", () => {
@@ -175,10 +194,7 @@ export default function Gallery({
         setAlbums(await listAlbums());
         setAlbumPicker(selected);
       } catch (error) {
-        toast(
-          "error",
-          errorMessage(error, "Falha ao listar álbuns."),
-        );
+        toast("error", errorMessage(error, "Falha ao listar álbuns."));
       }
     },
     [toast],
@@ -190,8 +206,8 @@ export default function Gallery({
       onClose={() => setImportResult(null)}
     >
       <p>
-        {importResult.imported} importado(s), {importResult.alreadyCataloged}{" "}
-        já catalogado(s), {importResult.errors.length} com erro:
+        {importResult.imported} importado(s), {importResult.alreadyCataloged} já
+        catalogado(s), {importResult.errors.length} com erro:
       </p>
       <ul className="import-errors">
         {importResult.errors.map((error) => (
@@ -441,57 +457,57 @@ export default function Gallery({
           description="Ajuste ou limpe os filtros para ver mais mídias."
         />
       ) : (
-      <MediaGrid
-        media={state.media}
-        detailActions={(media) => (
-          <TagEditor media={media} onChanged={() => void load()} />
-        )}
-        toolbar={(selected, clearSelection) => (
-          <>
-            <Button loading={importing} onClick={() => void handleImport()}>
-              Importar arquivos
-            </Button>
-            <Button
-              variant="secondary"
-              loading={importing}
-              onClick={() => void handleIndex()}
-            >
-              Indexar pasta
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={selected.length === 0}
-              onClick={() => void openAlbumPicker(selected)}
-            >
-              Adicionar a álbum
-            </Button>
-            <Button
-              variant="ghost"
-              loading={importing}
-              onClick={() =>
-                void runImport(async () => {
-                  const summary = await refreshMetadata();
-                  await load();
-                  toast(
-                    "success",
-                    `Metadados atualizados em ${summary.imported} arquivo(s).`,
-                  );
-                  return null;
-                })
-              }
-            >
-              Atualizar metadados
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={selected.length === 0}
-              onClick={clearSelection}
-            >
-              Limpar seleção
-            </Button>
-          </>
-        )}
-      />
+        <MediaGrid
+          media={state.media}
+          detailActions={(media) => (
+            <TagEditor media={media} onChanged={() => void load()} />
+          )}
+          toolbar={(selected, clearSelection) => (
+            <>
+              <Button loading={importing} onClick={() => void handleImport()}>
+                Importar arquivos
+              </Button>
+              <Button
+                variant="secondary"
+                loading={importing}
+                onClick={() => void handleIndex()}
+              >
+                Indexar pasta
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={selected.length === 0}
+                onClick={() => void openAlbumPicker(selected)}
+              >
+                Adicionar a álbum
+              </Button>
+              <Button
+                variant="ghost"
+                loading={importing}
+                onClick={() =>
+                  void runImport(async () => {
+                    const summary = await refreshMetadata();
+                    await load();
+                    toast(
+                      "success",
+                      `Metadados atualizados em ${summary.imported} arquivo(s).`,
+                    );
+                    return null;
+                  })
+                }
+              >
+                Atualizar metadados
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={selected.length === 0}
+                onClick={clearSelection}
+              >
+                Limpar seleção
+              </Button>
+            </>
+          )}
+        />
       )}
       {state.media.length < state.total ? (
         <div className="gallery__load-more">

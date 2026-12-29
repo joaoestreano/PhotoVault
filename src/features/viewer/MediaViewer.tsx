@@ -88,9 +88,7 @@ function ViewerStage({
       })
       .catch((loadError: unknown) => {
         if (!cancelled) {
-          setError(
-            errorMessage(loadError, "Não foi possível abrir a imagem."),
-          );
+          setError(errorMessage(loadError, "Não foi possível abrir a imagem."));
         }
       });
     return () => {
@@ -141,7 +139,11 @@ function ViewerStage({
           </span>
         </div>
         <div className="viewer__actions">
-          <Button variant="ghost" disabled={index === 0} onClick={() => onNavigate(-1)}>
+          <Button
+            variant="ghost"
+            disabled={index === 0}
+            onClick={() => onNavigate(-1)}
+          >
             ← Anterior
           </Button>
           <Button
@@ -153,25 +155,25 @@ function ViewerStage({
           </Button>
           {media.mediaType === "photo" ? (
             <>
-          <Button variant="ghost" onClick={() => applyZoom(zoom / 1.25)}>
-            − Zoom
-          </Button>
-          <span className="viewer__zoom">
-            {fit ? "Ajustada" : `${Math.round(zoom * 100)}%`}
-          </span>
-          <Button variant="ghost" onClick={() => applyZoom(zoom * 1.25)}>
-            + Zoom
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setFit(true);
-              setZoom(1);
-              setOffset({ x: 0, y: 0 });
-            }}
-          >
-            Ajustar à tela
-          </Button>
+              <Button variant="ghost" onClick={() => applyZoom(zoom / 1.25)}>
+                − Zoom
+              </Button>
+              <span className="viewer__zoom">
+                {fit ? "Ajustada" : `${Math.round(zoom * 100)}%`}
+              </span>
+              <Button variant="ghost" onClick={() => applyZoom(zoom * 1.25)}>
+                + Zoom
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setFit(true);
+                  setZoom(1);
+                  setOffset({ x: 0, y: 0 });
+                }}
+              >
+                Ajustar à tela
+              </Button>
             </>
           ) : null}
           <Button variant="ghost" onClick={() => onDetail(media)}>
@@ -224,7 +226,9 @@ function ViewerStage({
           <Alert kind="error">{error}</Alert>
         ) : src ? (
           <img
-            className={fit ? "viewer__image viewer__image--fit" : "viewer__image"}
+            className={
+              fit ? "viewer__image viewer__image--fit" : "viewer__image"
+            }
             src={src}
             alt={media.fileName}
             draggable={false}

@@ -42,24 +42,22 @@ export default function Albums() {
       setAlbums(await listAlbums());
       setError(null);
     } catch (loadError) {
-      setError(
-        errorMessage(loadError, "Falha ao listar álbuns."),
-      );
+      setError(errorMessage(loadError, "Falha ao listar álbuns."));
     }
   }, []);
 
-  const loadAlbumMedia = useCallback(async (album: Album) => {
-    setAlbumMedia(null);
-    try {
-      setAlbumMedia(await listAlbumMedia(album.id));
-    } catch (loadError) {
-      toast(
-        "error",
-        errorMessage(loadError, "Falha ao abrir o álbum."),
-      );
-      setAlbumMedia([]);
-    }
-  }, [toast]);
+  const loadAlbumMedia = useCallback(
+    async (album: Album) => {
+      setAlbumMedia(null);
+      try {
+        setAlbumMedia(await listAlbumMedia(album.id));
+      } catch (loadError) {
+        toast("error", errorMessage(loadError, "Falha ao abrir o álbum."));
+        setAlbumMedia([]);
+      }
+    },
+    [toast],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -69,9 +67,7 @@ export default function Albums() {
       })
       .catch((loadError: unknown) => {
         if (!cancelled) {
-          setError(
-            errorMessage(loadError, "Falha ao listar álbuns."),
-          );
+          setError(errorMessage(loadError, "Falha ao listar álbuns."));
         }
       });
     return () => {
@@ -87,10 +83,7 @@ export default function Albums() {
         await loadAlbums();
         if (openAlbum) await loadAlbumMedia(openAlbum);
       } catch (actionError) {
-        toast(
-          "error",
-          errorMessage(actionError, "Operação falhou."),
-        );
+        toast("error", errorMessage(actionError, "Operação falhou."));
       } finally {
         setBusy(false);
       }
@@ -273,7 +266,9 @@ export default function Albums() {
                         }
                       />
                       <span>{item.fileName}</span>
-                      <small>{item.mediaType === "video" ? "Vídeo" : "Foto"}</small>
+                      <small>
+                        {item.mediaType === "video" ? "Vídeo" : "Foto"}
+                      </small>
                     </label>
                   </li>
                 ))}
@@ -371,9 +366,7 @@ function AlbumEditor({
           <Button
             loading={busy}
             disabled={name.trim().length === 0}
-            onClick={() =>
-              void onSave(name.trim(), description.trim() || null)
-            }
+            onClick={() => void onSave(name.trim(), description.trim() || null)}
           >
             Salvar
           </Button>

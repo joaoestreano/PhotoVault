@@ -1,6 +1,7 @@
 # Desenvolvimento e contribuição
 
 ## Pré-requisitos previstos
+
 - Node.js LTS compatível com a versão do Vite/Tauri adotada.
 - npm.
 - Rust stable e Cargo.
@@ -10,6 +11,7 @@
 As versões exatas serão registradas quando a aplicação for inicializada.
 
 ## Fluxo de trabalho
+
 1. Atualizar `develop`.
 2. Criar branch `feature/nome`, `fix/nome`, `refactor/nome` ou `docs/nome`.
 3. Implementar uma alteração pequena e coesa.
@@ -19,6 +21,7 @@ As versões exatas serão registradas quando a aplicação for inicializada.
 7. Integrar após validação.
 
 ## Commits
+
 Seguir Conventional Commits:
 
 - `feat:` nova funcionalidade
@@ -33,6 +36,7 @@ Seguir Conventional Commits:
 Exemplo: `feat: adiciona catalogação de imagens`
 
 ## Qualidade
+
 - Preferir funções pequenas e responsabilidades claras.
 - Evitar lógica de negócio em componentes de interface e comandos Tauri.
 - Adicionar testes para regras e fluxos relevantes.
@@ -40,4 +44,5 @@ Exemplo: `feat: adiciona catalogação de imagens`
 - Não adicionar segredos, dados pessoais ou mídia privada ao repositório.
 
 ## Scripts
+
 Os comandos definitivos serão documentados após a criação de `package.json` e do projeto Tauri. Os workflows de CI ignoram etapas ainda não configuradas.

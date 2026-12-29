@@ -15,11 +15,15 @@ use std::time::UNIX_EPOCH;
 use crate::domain::{Media, MediaRepository, MediaType};
 
 use super::database::Database;
+use super::exif::read_image_metadata;
 use super::repositories::SqliteMediaRepository;
 
 pub const THUMBNAIL_MAX_WIDTH: u32 = 320;
 pub const THUMBNAIL_MAX_HEIGHT: u32 = 320;
 pub const THUMBNAIL_JPEG_QUALITY: u8 = 80;
+/// Teto do cache em disco; acima disso as miniaturas mais antigas
+/// são removidas (regeneráveis a partir do original).
+pub const THUMBNAIL_CACHE_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Garante a miniatura da mídia no cache e devolve o caminho dela.
 /// `Ok(None)` para vídeo ou arquivo ausente (placeholder na galeria).
@@ -36,14 +40,18 @@ pub fn ensure_thumbnail(
     if media.media_type != MediaType::Photo || media.missing_at.is_some() {
         return Ok(None);
     }
-    let thumbnail = generate_thumbnail(&media, cache_dir)?;
+    let thumbnail = generate_thumbnail(database, &media, cache_dir)?;
     repository
         .update_thumbnail_path(media.id, Some(&thumbnail.to_string_lossy()))
         .map_err(|error| error.to_string())?;
     Ok(Some(thumbnail))
 }
 
-fn generate_thumbnail(media: &Media, cache_dir: &Path) -> Result<PathBuf, String> {
+fn generate_thumbnail(
+    database: &Database,
+    media: &Media,
+    cache_dir: &Path,
+) -> Result<PathBuf, String> {
     let source = Path::new(&media.path);
     let metadata = std::fs::metadata(source)
         .map_err(|_| "arquivo original não encontrado ou inacessível".to_string())?;
@@ -67,11 +75,13 @@ fn generate_thumbnail(media: &Media, cache_dir: &Path) -> Result<PathBuf, String
         return Ok(target);
     }
 
+    let orientation = read_image_metadata(source).orientation;
     let decoded = image::ImageReader::open(source)
         .and_then(|reader| reader.with_guessed_format())
         .map_err(|_| "não foi possível ler a imagem original".to_string())?
         .decode()
         .map_err(|_| "não foi possível decodificar a imagem original".to_string())?;
+    let decoded = apply_orientation(decoded, orientation);
     let thumbnail =
         if decoded.width() <= THUMBNAIL_MAX_WIDTH && decoded.height() <= THUMBNAIL_MAX_HEIGHT {
             decoded
@@ -93,7 +103,71 @@ fn generate_thumbnail(media: &Media, cache_dir: &Path) -> Result<PathBuf, String
     std::fs::rename(&temporary, &target)
         .map_err(|_| "não foi possível concluir a miniatura em cache".to_string())?;
     prune_stale(cache_dir, media.id, &target);
+    prune_cache(database, cache_dir, &target);
     Ok(target)
+}
+
+/// Aplica a orientação EXIF (1–8) antes de reduzir.
+fn apply_orientation(image: image::DynamicImage, orientation: Option<u16>) -> image::DynamicImage {
+    match orientation {
+        Some(2) => image.fliph(),
+        Some(3) => image.rotate180(),
+        Some(4) => image.flipv(),
+        Some(5) => image.rotate90().fliph(),
+        Some(6) => image.rotate90(),
+        Some(7) => image.rotate270().fliph(),
+        Some(8) => image.rotate270(),
+        _ => image,
+    }
+}
+
+/// Remove órfãs (mídia apagada do catálogo) e, se o cache passar do
+/// teto, as miniaturas mais antigas — nunca a recém-gerada.
+fn prune_cache(database: &Database, cache_dir: &Path, keep: &Path) {
+    let known: std::collections::HashSet<i64> = database
+        .lock()
+        .ok()
+        .and_then(|connection| {
+            let mut statement = connection.prepare("SELECT id FROM media").ok()?;
+            let rows = statement.query_map([], |row| row.get::<_, i64>(0)).ok()?;
+            Some(rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    let Ok(entries) = std::fs::read_dir(cache_dir) else {
+        return;
+    };
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.ends_with(".jpg") {
+            continue;
+        }
+        let owner = name
+            .split('-')
+            .next()
+            .and_then(|prefix| prefix.parse::<i64>().ok());
+        if owner.is_some_and(|id| !known.contains(&id)) && path != keep {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            files.push((path, meta.len(), meta.modified().unwrap_or(UNIX_EPOCH)));
+        }
+    }
+    let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+    if total <= THUMBNAIL_CACHE_MAX_BYTES {
+        return;
+    }
+    files.sort_by_key(|(_, _, modified)| *modified);
+    for (path, size, _) in files {
+        if total <= THUMBNAIL_CACHE_MAX_BYTES {
+            break;
+        }
+        if path != keep && std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+        }
+    }
 }
 
 /// Remove miniaturas antigas da mesma mídia (original alterado).
@@ -189,6 +263,34 @@ mod tests {
             (100, 50)
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orientation_and_orphan_prune() {
+        let image = image::DynamicImage::new_rgb8(400, 200);
+        assert_eq!(apply_orientation(image.clone(), Some(6)).width(), 200);
+        assert_eq!(apply_orientation(image.clone(), Some(6)).height(), 400);
+        assert_eq!(apply_orientation(image, Some(1)).width(), 400);
+
+        let dir =
+            std::env::temp_dir().join(format!("photovault-pv019-orfa-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("pasta");
+        let source = dir.join("foto.png");
+        image::DynamicImage::new_rgb8(10, 10)
+            .save(&source)
+            .expect("png");
+        let cache = dir.join("thumbnails");
+        std::fs::create_dir_all(&cache).expect("cache");
+        let orphan = cache.join("999-1-1.jpg");
+        std::fs::write(&orphan, b"orfa").expect("orfa");
+        let database = Database::open_in_memory().expect("banco");
+        let media = catalog_photo(&database, &source, MediaType::Photo);
+        ensure_thumbnail(&database, &cache, media.id)
+            .expect("gerar")
+            .expect("miniatura");
+        assert!(!orphan.exists(), "órfã removida");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -18,9 +18,7 @@ export default function Favorites() {
       })
       .catch((loadError: unknown) => {
         if (!cancelled) {
-          setError(
-            errorMessage(loadError, "Falha ao listar favoritos."),
-          );
+          setError(errorMessage(loadError, "Falha ao listar favoritos."));
         }
       });
     return () => {
@@ -28,7 +26,8 @@ export default function Favorites() {
     };
   }, []);
 
-  if (error) return <Alert kind="error">Não foi possível carregar: {error}</Alert>;
+  if (error)
+    return <Alert kind="error">Não foi possível carregar: {error}</Alert>;
   if (media === null) return <LoadingState message="Carregando favoritos…" />;
   if (media.length === 0) {
     return (

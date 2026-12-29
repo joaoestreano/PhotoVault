@@ -84,7 +84,13 @@ export function getThumbnail(mediaId: number): Promise<string | null> {
   if (!pending) {
     pending = invoke<string | null>("get_thumbnail", { mediaId })
       .then((path) => (path ? convertFileSrc(path) : null))
-      .catch(() => null);
+      .catch(() => null)
+      .then((url) => {
+        // Falha/vídeo/ausente não fica cacheado a sessão inteira:
+        // próxima montagem do cartão tenta de novo.
+        if (!url) thumbnailCache.delete(mediaId);
+        return url;
+      });
     thumbnailCache.set(mediaId, pending);
   }
   return pending;

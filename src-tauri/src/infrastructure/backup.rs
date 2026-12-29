@@ -20,13 +20,17 @@ use rusqlite::Connection;
 use crate::application::catalog::now_iso;
 
 use super::access;
-use super::database::{Database, migrate};
+use super::database::{Database, migrate_in_transaction};
 use super::hash::sha256_hex;
 
 pub const BACKUP_MAGIC: &str = "PHOTOVAULT-BACKUP-1";
 pub const BACKUP_EXTENSION: &str = "pvbackup";
 /// Maior versão de schema que esta versão do app sabe restaurar.
 pub const MAX_SCHEMA_VERSION: i64 = 4;
+/// Teto do arquivo `.pvbackup` aceito na restauração (512 MiB):
+/// catálogo legítimo é muito menor; acima disso é recusado antes de
+/// ler o arquivo inteiro para a memória.
+pub const MAX_BACKUP_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupInfo {
@@ -61,6 +65,17 @@ fn validate_destination(path: &Path) -> Result<PathBuf, String> {
     Ok(normalized)
 }
 
+fn foreign_keys_ok(connection: &Connection) -> bool {
+    // PRAGMA foreign_key_check devolve uma linha por violação.
+    let Ok(mut statement) = connection.prepare("PRAGMA foreign_key_check") else {
+        return false;
+    };
+    match statement.query([]) {
+        Ok(mut rows) => matches!(rows.next(), Ok(None)),
+        Err(_) => false,
+    }
+}
+
 fn integrity_ok(connection: &Connection) -> bool {
     connection
         .query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
@@ -81,6 +96,9 @@ fn schema_version(connection: &Connection) -> Result<i64, String> {
 fn validate_catalog(connection: &Connection) -> Result<i64, String> {
     if !integrity_ok(connection) {
         return Err("o backup está corrompido (integridade do banco)".to_string());
+    }
+    if !foreign_keys_ok(connection) {
+        return Err("o backup está corrompido (referências inválidas)".to_string());
     }
     for table in ["media", "album", "tag", "favorite", "schema_migrations"] {
         let exists: bool = connection
@@ -188,6 +206,12 @@ fn parse_backup(path: &Path) -> Result<ParsedBackup, String> {
     {
         return Err("escolha um arquivo .pvbackup".to_string());
     }
+    let size = std::fs::metadata(&canonical)
+        .map(|meta| meta.len())
+        .map_err(|_| "não foi possível ler o backup".to_string())?;
+    if size > MAX_BACKUP_BYTES {
+        return Err("o backup excede o tamanho máximo aceito (512 MiB)".to_string());
+    }
     let contents =
         std::fs::read(&canonical).map_err(|_| "não foi possível ler o backup".to_string())?;
     let mut lines = contents.splitn(3, |byte| *byte == b'\n');
@@ -286,20 +310,47 @@ pub fn restore_backup(
             return Err("não foi possível abrir o backup".to_string());
         }
 
-        let copy_result = copy_restored(&connection);
+        // Cópia, integridade, referências e migrations na MESMA
+        // transação: qualquer falha faz rollback e o catálogo atual
+        // permanece intacto (o backup de segurança é só uma cópia
+        // extra, não o mecanismo de rollback).
+        let restore_result = (|| {
+            connection
+                .execute_batch("BEGIN IMMEDIATE;")
+                .map_err(|_| "não foi possível restaurar o catálogo".to_string())?;
+            let inner = (|| {
+                copy_restored_tables(&connection)?;
+                if !integrity_ok(&connection) || !foreign_keys_ok(&connection) {
+                    return Err(
+                        "a restauração falhou na verificação de integridade; o catálogo atual foi mantido"
+                            .to_string(),
+                    );
+                }
+                // Backup antigo ganha as migrations novas na hora,
+                // ainda dentro da transação.
+                migrate_in_transaction(&connection)
+                    .map_err(|_| "não foi possível atualizar o catálogo restaurado".to_string())?;
+                if !integrity_ok(&connection) || !foreign_keys_ok(&connection) {
+                    return Err(
+                        "a restauração falhou na verificação final; o catálogo atual foi mantido"
+                            .to_string(),
+                    );
+                }
+                Ok::<(), String>(())
+            })();
+            match inner {
+                Ok(()) => connection
+                    .execute_batch("COMMIT;")
+                    .map_err(|_| "não foi possível concluir a restauração".to_string()),
+                Err(error) => {
+                    let _ = connection.execute_batch("ROLLBACK;");
+                    Err(error)
+                }
+            }
+        })();
         let _ = connection.execute_batch("DETACH DATABASE restored;");
         let _ = connection.execute_batch("PRAGMA foreign_keys = ON;");
-        copy_result?;
-
-        if !integrity_ok(&connection) {
-            return Err(
-                "a restauração falhou na verificação de integridade; o backup de segurança foi mantido"
-                    .to_string(),
-            );
-        }
-        // Backup antigo ganha as migrations novas na hora.
-        migrate(&connection)
-            .map_err(|_| "não foi possível atualizar o catálogo restaurado".to_string())?;
+        restore_result?;
         Ok(RestoreInfo {
             backup: parsed.info.clone(),
             safety_backup_path: safety.path.clone(),
@@ -309,7 +360,9 @@ pub fn restore_backup(
     result
 }
 
-fn copy_restored(connection: &Connection) -> Result<(), String> {
+/// Copia tabelas/índices do banco anexado. Pressupõe transação já
+/// aberta pelo chamador; não faz BEGIN/COMMIT próprios.
+fn copy_restored_tables(connection: &Connection) -> Result<(), String> {
     let fail = |_: rusqlite::Error| "não foi possível restaurar o catálogo".to_string();
     let objects = |schema: &str, kind: &str| -> Result<Vec<(String, Option<String>)>, String> {
         let mut statement = connection
@@ -329,45 +382,35 @@ fn copy_restored(connection: &Connection) -> Result<(), String> {
     let restored_tables = objects("restored", "table")?;
     let restored_indexes = objects("restored", "index")?;
 
-    connection.execute_batch("BEGIN IMMEDIATE;").map_err(fail)?;
-    let transaction = (|| {
-        for kind in ["view", "trigger", "index", "table"] {
-            for (name, _) in objects("main", kind)? {
-                connection
-                    .execute_batch(&format!(
-                        "DROP {kind} IF EXISTS {};",
-                        quote_identifier(&name)
-                    ))
-                    .map_err(fail)?;
-            }
-        }
-        for (_, sql) in &restored_tables {
-            if let Some(sql) = sql {
-                connection.execute_batch(sql).map_err(fail)?;
-            }
-        }
-        for (name, _) in &restored_tables {
+    for kind in ["view", "trigger", "index", "table"] {
+        for (name, _) in objects("main", kind)? {
             connection
                 .execute_batch(&format!(
-                    "INSERT INTO {0} SELECT * FROM restored.{0};",
-                    quote_identifier(name)
+                    "DROP {kind} IF EXISTS {};",
+                    quote_identifier(&name)
                 ))
                 .map_err(fail)?;
         }
-        for (_, sql) in &restored_indexes {
-            if let Some(sql) = sql {
-                connection.execute_batch(sql).map_err(fail)?;
-            }
-        }
-        Ok::<(), String>(())
-    })();
-    match transaction {
-        Ok(()) => connection.execute_batch("COMMIT;").map_err(fail),
-        Err(error) => {
-            let _ = connection.execute_batch("ROLLBACK;");
-            Err(error)
+    }
+    for (_, sql) in &restored_tables {
+        if let Some(sql) = sql {
+            connection.execute_batch(sql).map_err(fail)?;
         }
     }
+    for (name, _) in &restored_tables {
+        connection
+            .execute_batch(&format!(
+                "INSERT INTO {0} SELECT * FROM restored.{0};",
+                quote_identifier(name)
+            ))
+            .map_err(fail)?;
+    }
+    for (_, sql) in &restored_indexes {
+        if let Some(sql) = sql {
+            connection.execute_batch(sql).map_err(fail)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -422,6 +465,50 @@ mod tests {
             .expect("listar restaurado");
         assert_eq!(media.len(), 1);
         assert_eq!(media[0].path, "/fotos/praia.jpg");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backup_with_broken_reference_is_rejected_and_catalog_kept() {
+        let dir = std::env::temp_dir().join(format!("photovault-pv029-fk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("pasta");
+        let source = catalog_with_photo(&dir.join("origem.db"), "/fotos/praia.jpg");
+        let backup_path = dir.join("catalogo.pvbackup");
+        export_backup(&source, &backup_path).expect("exportar");
+        drop(source);
+        // Adultera o snapshot dentro do backup mantendo manifesto e
+        // SHA coerentes: favorito apontando para mídia inexistente.
+        let parsed = parse_backup(&backup_path).expect("parse");
+        let snapshot = dir.join("adulterado.db");
+        std::fs::write(&snapshot, &parsed.database_bytes).expect("snapshot");
+        {
+            let connection = Connection::open(&snapshot).expect("abrir snapshot");
+            connection
+                .execute_batch(
+                    "PRAGMA foreign_keys = OFF; \
+                     INSERT INTO favorite (media_id, favorited_at) \
+                     VALUES (999, '2026-12-29T00:00:00Z');",
+                )
+                .expect("adulterar");
+        }
+        let bytes = std::fs::read(&snapshot).expect("ler snapshot");
+        let manifest = serde_json::json!({
+            "formatVersion": 1,
+            "createdAt": parsed.info.created_at,
+            "schemaVersion": parsed.info.schema_version,
+            "databaseBytes": bytes.len(),
+            "sha256": sha256_hex(&bytes),
+        });
+        let mut forged = format!("{BACKUP_MAGIC}\n{manifest}\n").into_bytes();
+        forged.extend_from_slice(&bytes);
+        std::fs::write(&backup_path, forged).expect("forjar backup");
+
+        let target = catalog_with_photo(&dir.join("destino.db"), "/fotos/outra.jpg");
+        assert!(restore_backup(&target, &backup_path, &dir.join("backups")).is_err());
+        let media = SqliteMediaRepository::new(&target).list().expect("listar");
+        assert_eq!(media.len(), 1);
+        assert_eq!(media[0].path, "/fotos/outra.jpg", "catálogo atual intacto");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

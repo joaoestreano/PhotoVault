@@ -90,6 +90,17 @@ fn configure(connection: &Connection) -> PersistenceResult<()> {
 }
 
 pub(crate) fn migrate(connection: &Connection) -> PersistenceResult<()> {
+    migrate_inner(connection, false)
+}
+
+/// Migrations dentro de uma transação já aberta (restauração de
+/// backup): usa SAVEPOINT por migration para o rollback externo
+/// desfazer também a atualização de schema.
+pub(crate) fn migrate_in_transaction(connection: &Connection) -> PersistenceResult<()> {
+    migrate_inner(connection, true)
+}
+
+fn migrate_inner(connection: &Connection, in_transaction: bool) -> PersistenceResult<()> {
     connection
         .execute_batch(
             "CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -110,19 +121,45 @@ pub(crate) fn migrate(connection: &Connection) -> PersistenceResult<()> {
         if applied {
             continue;
         }
-        let transaction = connection
-            .unchecked_transaction()
-            .map_err(infrastructure_error)?;
-        transaction
-            .execute_batch(sql)
-            .map_err(infrastructure_error)?;
-        transaction
-            .execute(
-                "INSERT INTO schema_migrations (version) VALUES (?1)",
-                [version],
-            )
-            .map_err(infrastructure_error)?;
-        transaction.commit().map_err(infrastructure_error)?;
+        if in_transaction {
+            let savepoint = format!("photovault_migration_{version}");
+            connection
+                .execute_batch(&format!("SAVEPOINT {savepoint};"))
+                .map_err(infrastructure_error)?;
+            let applied = connection
+                .execute_batch(sql)
+                .and_then(|()| {
+                    connection.execute(
+                        "INSERT INTO schema_migrations (version) VALUES (?1)",
+                        [version],
+                    )
+                })
+                .map_err(infrastructure_error);
+            match applied {
+                Ok(_) => connection
+                    .execute_batch(&format!("RELEASE {savepoint};"))
+                    .map_err(infrastructure_error)?,
+                Err(error) => {
+                    let _ = connection
+                        .execute_batch(&format!("ROLLBACK TO {savepoint}; RELEASE {savepoint};"));
+                    return Err(error);
+                }
+            }
+        } else {
+            let transaction = connection
+                .unchecked_transaction()
+                .map_err(infrastructure_error)?;
+            transaction
+                .execute_batch(sql)
+                .map_err(infrastructure_error)?;
+            transaction
+                .execute(
+                    "INSERT INTO schema_migrations (version) VALUES (?1)",
+                    [version],
+                )
+                .map_err(infrastructure_error)?;
+            transaction.commit().map_err(infrastructure_error)?;
+        }
     }
     Ok(())
 }

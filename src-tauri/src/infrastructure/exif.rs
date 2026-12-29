@@ -22,6 +22,8 @@ pub struct ImageMetadata {
     pub taken_at: Option<String>,
     pub camera_make: Option<String>,
     pub camera_model: Option<String>,
+    /// Orientação EXIF (tag 0x0112, 1–8) quando presente.
+    pub orientation: Option<u16>,
 }
 
 const HEADER_LIMIT: usize = 512 * 1024;
@@ -223,6 +225,12 @@ impl Tiff<'_> {
             match tag {
                 0x010F if !is_exif => metadata.camera_make = self.ascii(entry),
                 0x0110 if !is_exif => metadata.camera_model = self.ascii(entry),
+                0x0112 if !is_exif => {
+                    metadata.orientation = self
+                        .long(entry)
+                        .and_then(|value| u16::try_from(value).ok())
+                        .filter(|value| (1..=8).contains(value));
+                }
                 0x0132 if !is_exif && metadata.taken_at.is_none() => {
                     metadata.taken_at = self.ascii(entry).and_then(|text| exif_date_to_iso(&text));
                 }

@@ -1,5 +1,10 @@
 export type SectionId =
-  "biblioteca" | "albuns" | "favoritos" | "tags" | "duplicados" | "configuracoes";
+  | "biblioteca"
+  | "albuns"
+  | "favoritos"
+  | "tags"
+  | "duplicados"
+  | "configuracoes";
 
 export interface Section {
   id: SectionId;

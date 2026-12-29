@@ -27,10 +27,7 @@ export default function TagEditor({
       setDraft("");
       onChanged();
     } catch (error) {
-      toast(
-        "error",
-        errorMessage(error, "Falha ao adicionar tag."),
-      );
+      toast("error", errorMessage(error, "Falha ao adicionar tag."));
     } finally {
       setBusy(false);
     }
@@ -43,10 +40,7 @@ export default function TagEditor({
       setTags((current) => current.filter((tag) => tag !== name));
       onChanged();
     } catch (error) {
-      toast(
-        "error",
-        errorMessage(error, "Falha ao remover tag."),
-      );
+      toast("error", errorMessage(error, "Falha ao remover tag."));
     } finally {
       setBusy(false);
     }
@@ -85,7 +79,11 @@ export default function TagEditor({
             if (event.key === "Enter") void add();
           }}
         />
-        <Button loading={busy} disabled={!draft.trim()} onClick={() => void add()}>
+        <Button
+          loading={busy}
+          disabled={!draft.trim()}
+          onClick={() => void add()}
+        >
           Adicionar
         </Button>
       </div>

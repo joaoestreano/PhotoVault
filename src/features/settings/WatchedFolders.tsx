@@ -30,9 +30,7 @@ export default function WatchedFolders() {
       setDirectories(await listWatchedDirectories());
       setError(null);
     } catch (loadError) {
-      setError(
-        errorMessage(loadError, "Falha ao listar pastas monitoradas."),
-      );
+      setError(errorMessage(loadError, "Falha ao listar pastas monitoradas."));
     }
   }, []);
 
@@ -61,10 +59,7 @@ export default function WatchedFolders() {
         toast("success", await action());
         await load();
       } catch (actionError) {
-        toast(
-          "error",
-          errorMessage(actionError, "Operação falhou."),
-        );
+        toast("error", errorMessage(actionError, "Operação falhou."));
       } finally {
         setBusy(false);
       }

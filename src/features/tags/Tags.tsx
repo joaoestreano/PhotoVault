@@ -38,9 +38,7 @@ export default function Tags() {
       setTags(await listTags());
       setError(null);
     } catch (loadError) {
-      setError(
-        errorMessage(loadError, "Falha ao listar tags."),
-      );
+      setError(errorMessage(loadError, "Falha ao listar tags."));
     }
   }, []);
 
@@ -52,9 +50,7 @@ export default function Tags() {
       })
       .catch((loadError: unknown) => {
         if (!cancelled) {
-          setError(
-            errorMessage(loadError, "Falha ao listar tags."),
-          );
+          setError(errorMessage(loadError, "Falha ao listar tags."));
         }
       });
     return () => {
@@ -69,10 +65,7 @@ export default function Tags() {
         toast("success", await action());
         await load();
       } catch (actionError) {
-        toast(
-          "error",
-          errorMessage(actionError, "Operação falhou."),
-        );
+        toast("error", errorMessage(actionError, "Operação falhou."));
       } finally {
         setBusy(false);
       }
@@ -87,17 +80,15 @@ export default function Tags() {
       try {
         setTagMedia(await listMediaByTag(tag.id));
       } catch (loadError) {
-        toast(
-          "error",
-          errorMessage(loadError, "Falha ao filtrar por tag."),
-        );
+        toast("error", errorMessage(loadError, "Falha ao filtrar por tag."));
         setTagMedia([]);
       }
     },
     [toast],
   );
 
-  if (error) return <Alert kind="error">Não foi possível carregar: {error}</Alert>;
+  if (error)
+    return <Alert kind="error">Não foi possível carregar: {error}</Alert>;
   if (tags === null) return <LoadingState message="Carregando tags…" />;
 
   return (
@@ -106,8 +97,8 @@ export default function Tags() {
         <div>
           <h2>Tags</h2>
           <p>
-            Rótulos livres para organizar e filtrar suas mídias. Clique numa
-            tag para ver as mídias dela.
+            Rótulos livres para organizar e filtrar suas mídias. Clique numa tag
+            para ver as mídias dela.
           </p>
         </div>
         <div className="tag-create">

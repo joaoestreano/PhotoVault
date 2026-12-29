@@ -1,6 +1,7 @@
 # PV-010 — Persistência local (2026-12-22)
 
 ## O que foi feito
+
 - **Conexão SQLite** (`src-tauri/src/infrastructure/database.rs`): `Database::open`
   configura `PRAGMA foreign_keys = ON`, `journal_mode = WAL`,
   `synchronous = NORMAL` e `busy_timeout`, conforme o modelo da PV-009.
@@ -27,6 +28,7 @@
   Favorite em tabela própria, arquivo ausente marcado com `missing_at`.
 
 ## Validação
+
 - 6 testes de persistência (`cargo test`), todos verdes:
   migrations criam as 8 tabelas e são idempotentes; `foreign_keys`
   rejeita favorito de mídia inexistente; banco em arquivo usa WAL;
@@ -40,6 +42,7 @@
   compilação completa fica para o CI e para o `npm run tauri dev` local.
 
 ## Correção do CI (Clippy)
+
 - A execução do CI do commit `49248a3`
   (https://github.com/joaoestreano/PhotoVault/actions/runs/51159972202)
   ficou vermelha no passo **Run Clippy** (`-D warnings`): frontend e
@@ -57,6 +60,7 @@
   fmt + Clippy + testes na main.
 
 ## Pendências
+
 - Nenhuma decisão nova foi inventada. Próxima frente na ordem do backlog:
   PV-011 (interface base), usando os comandos Tauri sobre estes
   repositórios.
