@@ -13,7 +13,7 @@
 //! acessada diretamente por `commands`. O frontend só alcança o backend
 //! pelos comandos registrados aqui.
 
-mod application;
+pub mod application;
 mod commands;
 // `domain` e `infrastructure` são públicos para que as entidades,
 // interfaces e repositórios da PV-010 façam parte da API da biblioteca;
