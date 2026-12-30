@@ -31,13 +31,25 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "João Victor Estreano",
+    "copyright": "Copyright © 2026 João Victor Estreano",
+    "category": "Photography",
+    "shortDescription": "Gerenciador local-first de fotos e vídeos",
+    "longDescription": "PhotoVault cataloga, organiza e visualiza fotos e vídeos localmente, sem nuvem e sem alterar os arquivos originais.",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["PortugueseBR"],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }
