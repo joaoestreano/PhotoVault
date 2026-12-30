@@ -27,6 +27,7 @@ import type {
   MediaFilter,
 } from "../../types/media";
 import MediaGrid from "./MediaGrid";
+import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import TagEditor from "../tags/TagEditor";
 import "../../styles/tags.css";
 import "../../styles/gallery.css";
@@ -58,6 +59,7 @@ export default function Gallery({
     favoritesOnly: false,
     missingOnly: false,
   });
+  const debouncedFilter = useDebouncedValue(filter, 250);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const filtersActive =
@@ -81,7 +83,7 @@ export default function Gallery({
     try {
       // PV-028: primeira página + lista de tags, sem baixar o catálogo todo.
       const [page, tags] = await Promise.all([
-        searchMediaPage(filter, PAGE_SIZE, 0),
+        searchMediaPage(debouncedFilter, PAGE_SIZE, 0),
         listTags(),
       ]);
       if (sequence !== loadSequence.current) return;
@@ -94,14 +96,18 @@ export default function Gallery({
         message: errorMessage(error, "Falha ao listar mídias."),
       });
     }
-  }, [filter]);
+  }, [debouncedFilter]);
 
   const loadMore = useCallback(async () => {
     if (state.status !== "ready" || loadingMore) return;
     const sequence = loadSequence.current;
     try {
       setLoadingMore(true);
-      const page = await searchMediaPage(filter, PAGE_SIZE, state.media.length);
+      const page = await searchMediaPage(
+        debouncedFilter,
+        PAGE_SIZE,
+        state.media.length,
+      );
       if (sequence !== loadSequence.current) return;
       setState((current) => {
         if (current.status !== "ready") return current;
@@ -120,10 +126,10 @@ export default function Gallery({
     } finally {
       setLoadingMore(false);
     }
-  }, [filter, loadingMore, state, toast]);
+  }, [debouncedFilter, loadingMore, state, toast]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 250);
+    const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load, refreshToken]);
 
